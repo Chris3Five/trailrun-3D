@@ -1,0 +1,67 @@
+# TrailRun 3D: setup guide
+
+TrailRun is a 3D virtual running app for your SHUA A5 (or any treadmill with Bluetooth FTMS).
+You see the road from your own eyes. The world is built with Three.js, using photo-textured ground and road,
+real HDR skies (Golden Gate Highlands, South Africa) and 3D trees. Your treadmill's incline follows the hills.
+
+## What's in this folder
+
+| Path | What it is |
+|---|---|
+| `index.html` | The app: dashboard, routes, Bluetooth and treadmill control |
+| `world3d.js` | The 3D world (terrain, road, trees, sky, lighting) |
+| `vendor/three/` | Three.js r187, the 3D graphics library |
+| `assets/tex/` | Photo textures: grass and forest floor, asphalt, sand, rock cliff, bark |
+| `assets/sky/` | The two HDR skies (clear day and hazy golden hour) |
+| `assets/models/` | 3D trees, bushes, rocks, grass and flowers |
+| `manifest.webmanifest`, `sw.js`, `icons/` | Make it installable and let it work offline |
+
+The whole folder is about 36 MB.
+
+## Step 1: Put it online (free, about 10 minutes)
+
+Web Bluetooth, installing and the 3D world only work from a website, not from a file opened on your computer.
+GitHub Pages hosts it for free:
+
+1. Create a free account at **github.com**.
+2. Click **+** (top right), then **New repository**. Name it `trailrun`, choose **Public**, and click **Create repository**.
+3. On the new repository page, click **uploading an existing file**. Drag in **everything inside this folder**,
+   including the `assets`, `vendor` and `icons` folders, and click **Commit changes**. Use Chrome or Edge so the folders keep their structure.
+4. Go to **Settings**, then **Pages**. Under *Build and deployment*, set **Source: Deploy from a branch** and **Branch: main / (root)**, then click **Save**.
+5. Wait a minute or two. Your app is then live at `https://YOUR-USERNAME.github.io/trailrun/`.
+
+**Already set up the earlier version?** Upload this folder's contents over the old files in the same repository.
+
+## Step 2: Install it on your laptop
+
+1. Open your app's address in **Chrome or Edge**.
+2. Click **⬇ Install app** in TrailRun's top bar (or use the install icon in the address bar).
+3. TrailRun now has its own icon and window. Press **F** or **⛶** for full screen.
+
+The first visit downloads the 3D world (about 36 MB) and saves it. After that, TrailRun starts even without internet.
+
+## Step 3: Run
+
+1. Close Kinomap, FitShow and the SHUA app. The treadmill accepts only one Bluetooth connection at a time.
+2. In TrailRun, click **Connect treadmill** and choose your SHUA.
+3. Pick a route and press **Start run**. Control your speed on the console. TrailRun adjusts the incline.
+
+**On your TV:** connect the laptop to the TV with an HDMI cable and press **F** for full screen.
+
+## Settings worth knowing (⚙ Route & settings)
+
+- **Graphics:** *High* adds ambient occlusion (soft shadows where objects meet the ground), sharper shadows and denser grass.
+  *Balanced* suits most laptops. Use *Low* if the picture stutters. *Classic 2D view* works on any machine.
+- **Sky:** *Clear day* or *Hazy golden hour* (a low sun shining through the trees).
+
+## If something isn't right
+
+- **Stuck on "Building the 3D world…":** check the browser's address starts with `https://`, and that every folder was uploaded.
+- **Treadmill not in the list:** use **Connection help** and then **Scan all Bluetooth devices**.
+- **Incline doesn't move:** open **Log** to see what the treadmill replied.
+
+## Credits
+
+- Three.js, MIT licence (`vendor/three/LICENSE`).
+- Textures and skies from Poly Haven (polyhaven.com), CC0.
+- Ultimate Nature Pack by Quaternius (quaternius.com), CC0.

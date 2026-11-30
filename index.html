@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TrailRun — virtual routes for your treadmill</title>
+<meta name="theme-color" content="#0d141c">
+<meta name="description" content="Run 3D virtual routes on your smart treadmill. The incline follows the hills.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#0d141c;--panel:rgba(12,18,26,.78);--line:rgba(255,255,255,.09);--ink:#eef3f7;--mute:#93a4b5;--acc:#ff7a3d;--acc2:#38c6a8;--warn:#ffcc4d;--bad:#ff4d5e;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+#stage{position:fixed;inset:0}
+#scene,#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{display:none}
+.vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 50%,transparent 55%,rgba(0,0,0,.35));display:none}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:30;font-size:18px;color:var(--mute)}
+.top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:10px 14px;background:linear-gradient(rgba(8,12,18,.75),transparent);overflow-x:auto;z-index:2}
+.brand{font-weight:800;letter-spacing:.02em;font-size:17px;margin-right:auto;white-space:nowrap}
+.brand b{color:var(--acc)}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:13px;white-space:nowrap}
+.pill:hover{border-color:rgba(255,255,255,.25)}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:#4b5866}
+.pill.on .dot{background:var(--acc2);box-shadow:0 0 8px var(--acc2)}
+.pill.sim .dot{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.pill.busy .dot{background:var(--warn);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.tiles{position:absolute;top:58px;left:14px;display:grid;grid-template-columns:repeat(4,minmax(112px,150px));gap:8px;z-index:1}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
+.k{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+.tile .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+.v small{font-size:13px;color:var(--mute);font-weight:500;margin-left:3px}
+.incl{position:absolute;top:58px;right:14px;width:210px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;backdrop-filter:blur(6px);z-index:1;transition:box-shadow .3s}
+.incl.flash{box-shadow:0 0 0 3px var(--warn)}
+.gbig{font-size:46px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.gbig small{font-size:18px}
+.row{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;font-variant-numeric:tabular-nums}
+.row b{font-size:18px}
+.hint{margin-top:8px;font-size:12px;color:var(--warn)}
+.pacers{position:absolute;left:14px;bottom:150px;display:flex;flex-direction:column;gap:6px;z-index:1}
+.pac{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;font-variant-numeric:tabular-nums;min-width:220px}
+.pac i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.pac span:last-child{margin-left:auto;font-weight:700}
+.bottom{position:absolute;left:0;right:0;bottom:0;padding:24px 14px 12px;background:linear-gradient(transparent,rgba(8,12,18,.82) 35%);z-index:1}
+#profile{width:100%;height:64px;display:block}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.btn{background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-weight:600}
+.btn:hover{background:rgba(255,255,255,.15)}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#1d0e04}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+.group{display:flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 4px 4px 10px}
+.group .lbl{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.08em;margin-right:4px}
+.group .btn{padding:6px 13px;font-size:16px}
+.spacer{flex:1}
+.modal{position:fixed;inset:0;background:rgba(5,8,12,.74);display:flex;align-items:center;justify-content:center;z-index:10;backdrop-filter:blur(4px)}
+.modal.hidden{display:none}
+.card{background:#121b25;border:1px solid var(--line);border-radius:18px;width:min(940px,95vw);max-height:92vh;overflow:auto;padding:22px 24px}
+.card h2{margin:0 0 4px;font-size:22px}
+.card h3{margin:20px 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--mute)}
+.sub{color:var(--mute);margin:0 0 14px}
+.routes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.route{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.03);text-align:left}
+.route:hover{background:rgba(255,255,255,.06)}
+.route.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.route b{display:block;font-size:15px}
+.route canvas{width:100%;height:40px;display:block;margin:6px 0}
+.route .meta{font-size:12px;color:var(--mute)}
+.route.gpx{display:flex;flex-direction:column;justify-content:center;align-items:center;border-style:dashed;color:var(--mute);min-height:120px}
+.settings{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px 20px}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mute)}
+label.f.check{flex-direction:row;align-items:center;gap:9px;color:var(--ink);font-size:14px}
+input[type=number],input[type=text],select{background:#0b121a;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 9px;font:inherit;width:100%}
+input[type=range]{accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc);width:17px;height:17px}
+.inline{display:flex;gap:8px;align-items:center}
+.inline input[type=text]{width:80px}
+details{margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:rgba(255,255,255,.02)}
+summary{cursor:pointer;font-weight:600}
+details p,details li{color:#c6d2dd;font-size:13px}
+.foot{display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:20px}
+.foot .note{margin-right:auto;color:var(--mute);font-size:12px;max-width:520px}
+.card.inrun .routes-wrap{display:none}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:16px 0}
+.stats .tile .v{font-size:28px}
+#log{position:fixed;right:14px;bottom:150px;width:min(380px,90vw);max-height:220px;overflow:auto;background:rgba(6,10,15,.92);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;z-index:5}
+#log.hidden{display:none}
+#log .bad{color:#ff8a96}
+.countdown{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:170px;font-weight:900;pointer-events:none;text-shadow:0 8px 40px rgba(0,0,0,.55);z-index:8}
+.toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#1d2935;border:1px solid var(--line);border-radius:12px;padding:10px 16px;max-width:min(560px,92vw);z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.hidden{display:none}
+@media (max-width:820px){
+ .tiles{grid-template-columns:repeat(2,1fr);right:14px}
+ .tile .v{font-size:21px}
+ .incl{top:auto;bottom:150px;width:180px}
+ .incl .gbig{font-size:34px}
+ .pacers{bottom:auto;top:240px}
+ .pac{min-width:0}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <canvas id="scene"></canvas>
+  <div class="vignette" id="vignette"></div>
+
+  <div class="top">
+    <div class="brand">Trail<b>Run</b></div>
+    <button class="pill" id="pTm" title="Connect your treadmill over Bluetooth (FTMS)"><span class="dot"></span><span id="pTmTxt">Connect treadmill</span></button>
+    <button class="pill" id="pHr" title="Optional heart-rate strap"><span class="dot"></span><span id="pHrTxt">Heart rate</span></button>
+    <button class="pill" id="pSim" title="No Bluetooth? Match the app's speed to your treadmill by hand"><span class="dot"></span><span>Manual / demo</span></button>
+    <button class="pill hidden" id="pInstall" title="Install TrailRun as an app on this device">⬇ Install app</button>
+    <button class="pill" id="pFull" title="Full screen (F)">⛶</button>
+    <button class="pill" id="pLog">Log</button>
+    <button class="pill" id="pSet">⚙ Route &amp; settings</button>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="k">Pace</div><div class="v" id="vPace">--:--<small>/km</small></div></div>
+    <div class="tile"><div class="k">Speed</div><div class="v" id="vSpeed">0.0<small>km/h</small></div></div>
+    <div class="tile"><div class="k">Distance</div><div class="v" id="vDist">0.00<small>/ 0.0 km</small></div></div>
+    <div class="tile"><div class="k">Time</div><div class="v" id="vTime">0:00</div></div>
+    <div class="tile"><div class="k">Climbed</div><div class="v" id="vElev">0<small>m</small></div></div>
+    <div class="tile"><div class="k">Heart rate</div><div class="v" id="vHr">--<small>bpm</small></div></div>
+    <div class="tile"><div class="k">To go</div><div class="v" id="vLeft">--<small>km</small></div></div>
+    <div class="tile"><div class="k">Altitude</div><div class="v" id="vAlt">0<small>m</small></div></div>
+  </div>
+
+  <div class="incl" id="inclCard">
+    <div class="k">Route gradient</div>
+    <div class="gbig" id="vGrade">0.0<small>%</small></div>
+    <div class="row"><span class="k">Treadmill now</span><b id="vIncl">--</b></div>
+    <div class="row"><span class="k">Target</span><b id="vTarget">--</b></div>
+    <div class="row"><span class="k">Your offset</span><b id="vBias">0.0%</b></div>
+    <div class="hint hidden" id="manualHint"></div>
+  </div>
+
+  <div class="pacers" id="pacers"></div>
+
+  <div class="bottom">
+    <canvas id="profile"></canvas>
+    <div class="controls">
+      <button class="btn primary" id="bStart">Start run</button>
+      <button class="btn" id="bPause" disabled>Pause</button>
+      <button class="btn" id="bEnd" disabled>End run</button>
+      <div class="group"><span class="lbl">Speed</span><button class="btn" id="sDn">−</button><button class="btn" id="sUp">+</button></div>
+      <div class="group"><span class="lbl">Incline offset</span><button class="btn" id="iDn">−</button><button class="btn" id="iUp">+</button></div>
+      <div class="spacer"></div>
+      <button class="btn danger hidden" id="bStop" title="Sends a stop command to the belt">■ STOP BELT</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading">Building the 3D world…</div>
+<div id="log" class="hidden"></div>
+<div class="countdown hidden" id="countdown"></div>
+<div class="toast hidden" id="toast"></div>
+
+<!-- Setup modal -->
+<div class="modal" id="setup">
+  <div class="card" id="setupCard">
+    <div class="routes-wrap">
+      <h2>Choose a route</h2>
+      <p class="sub">Your treadmill's incline follows the hills. You control the speed on the console or with the + / − buttons.</p>
+      <div class="routes" id="routes"></div>
+    </div>
+
+    <h3>Treadmill &amp; difficulty</h3>
+    <div class="settings">
+      <label class="f">Hill difficulty: <span id="diffVal"></span>
+        <input type="range" id="sDiff" min="0" max="150" step="5">
+        <span>100% = the real gradient. 50% halves every hill.</span></label>
+      <label class="f">Maximum incline (%)<input type="number" id="sMax" min="0" max="40" step="0.5"></label>
+      <label class="f">Minimum incline (%)<input type="number" id="sMin" min="-10" max="10" step="0.5">
+        <span>Use a negative value only if your treadmill can decline.</span></label>
+      <label class="f">Incline step (%)<input type="number" id="sStep" min="0.1" max="2" step="0.1"></label>
+      <label class="f">Look-ahead (seconds)<input type="number" id="sLook" min="0" max="15" step="1">
+        <span>Starts the incline motor early so it meets the hill on time.</span></label>
+      <label class="f">Graphics<select id="sGfx"><option value="high">High: shadows, ambient occlusion, dense grass</option><option value="balanced">Balanced</option><option value="low">Low: for older laptops</option><option value="2d">Classic 2D view</option></select>
+        <span>Lower this if the picture stutters.</span></label>
+      <label class="f">Sky<select id="sSky"><option value="day">Clear day</option><option value="golden">Hazy golden hour</option></select></label>
+      <label class="f check"><input type="checkbox" id="sAppStart"> Start the belt from the app (otherwise start it on the console)</label>
+    </div>
+
+    <h3>Company on the road</h3>
+    <div class="settings">
+      <label class="f check inline"><input type="checkbox" id="sP1"> Pacer at <input type="text" id="sP1v" placeholder="6:00"> /km</label>
+      <label class="f check inline"><input type="checkbox" id="sP2"> Pacer at <input type="text" id="sP2v" placeholder="5:15"> /km</label>
+      <label class="f check"><input type="checkbox" id="sGhost"> Race my best run on this route (ghost)</label>
+    </div>
+
+    <details>
+      <summary>Connection help</summary>
+      <ul>
+        <li>Use <b>Chrome or Edge</b> on Windows, Mac, Android or a Chromebook. Safari and Firefox don't support Web Bluetooth. On iPhone or iPad, use the free <b>Bluefy</b> browser.</li>
+        <li>Close Kinomap, FitShow and the SHUA app first. Treadmills usually accept only one Bluetooth connection at a time.</li>
+        <li>Don't pair the treadmill in your phone or computer's Bluetooth settings. Click <b>Connect treadmill</b> here instead.</li>
+        <li>Is your treadmill missing from the list? Some models don't advertise the fitness service. <button class="btn" id="bScanAll" style="padding:4px 10px">Scan all Bluetooth devices</button></li>
+        <li>If it connects but the incline doesn't move, open <b>Log</b> to see the treadmill's reply. "not supported" means its Bluetooth module doesn't accept incline commands. Use Manual mode and follow the on-screen incline prompts instead.</li>
+      </ul>
+    </details>
+
+    <div class="foot">
+      <span class="note" id="setupNote">Stay safe: keep the safety key clipped on. The incline can change while you run.</span>
+      <button class="btn primary" id="bGo">Start run</button>
+    </div>
+  </div>
+</div>
+
+<!-- Summary modal -->
+<div class="modal hidden" id="summary">
+  <div class="card" style="width:min(640px,95vw)">
+    <h2 id="sumTitle">Run complete</h2>
+    <p class="sub" id="sumSub"></p>
+    <div class="stats" id="sumStats"></div>
+    <div class="foot">
+      <button class="btn" id="bAgain">Run it again</button>
+      <button class="btn primary" id="bOther">Choose a route</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="gpxFile" accept=".gpx,application/gpx+xml" class="hidden">
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ------------------------------------------------------------------ settings */
+const DEFAULTS = {difficulty:100, minInc:0, maxInc:12, step:0.5, lookahead:3, smooth:40, appStart:false,
+  pacer1:true, pace1:'6:00', pacer2:false, pace2:'5:15', ghost:true, routeId:'rolling', quality:'balanced', sky:'day'};
+const settings = {...DEFAULTS};
+try { Object.assign(settings, JSON.parse(localStorage.getItem('trailrun-settings') || '{}')); } catch (e) {}
+function saveSettings(){ try { localStorage.setItem('trailrun-settings', JSON.stringify(settings)); } catch (e) {} }
+
+/* ------------------------------------------------------------------ routes */
+function smoothArr(a, r){
+  const o = new Array(a.length);
+  for (let i = 0; i < a.length; i++){ let s = 0, n = 0;
+    for (let k = -r; k <= r; k++){ const j = i + k; if (j >= 0 && j < a.length){ s += a[j]; n++; } }
+    o[i] = s / n; }
+  return o;
+}
+// elev: metres every `step` m. curv: change of heading (radians per metre) every `step` m.
+function finishRoute(id, name, desc, elev, curv, theme, step = 10){
+  if (!curv || curv.length !== elev.length) curv = new Array(elev.length).fill(0);
+  let climb = 0, mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < elev.length; i++){ const e = elev[i]; if (e < mn) mn = e; if (e > mx) mx = e;
+    if (i && e > elev[i-1]) climb += e - elev[i-1]; }
+  const head = [0]; for (let i = 1; i < elev.length; i++) head.push(head[i-1] + curv[i-1]*step);
+  return {id, name, desc, step, elev, curv, head, theme:theme || 'country', length:(elev.length - 1) * step, climb, min:mn, max:mx};
+}
+function edgeEase(d, len){ const a = clamp(d/300, 0, 1), b = clamp((len - d)/200, 0, 1); return a*a*(3 - 2*a) * b*b*(3 - 2*b); }
+function curvFor(len, amp, freq, seed){
+  const c = []; for (let d = 0; d <= len; d += 10) c.push(amp * (noise(d/freq + seed)*2 - 1) * edgeEase(d, len));
+  return smoothArr(c, 3);
+}
+function fromFn(id, name, desc, len, fn, theme, amp, freq, seed){
+  const e = []; for (let d = 0; d <= len; d += 10) e.push(fn(d));
+  return finishRoute(id, name, desc, smoothArr(e, 2), curvFor(len, amp, freq, seed), theme);
+}
+function fromGrades(id, name, desc, segs, theme, amp, freq, seed){
+  const e = [0]; let z = 0;
+  for (const [len, g] of segs) for (let k = 0; k < len / 10; k++){ z += g / 100 * 10; e.push(z); }
+  return finishRoute(id, name, desc, smoothArr(e, 3), curvFor((e.length - 1)*10, amp, freq, seed), theme);
+}
+const ROUTES = [
+  fromFn('rolling', 'Rolling Hills', 'Country lanes, farmhouses and gentle ups and downs. A good first test.', 5000,
+    d => 20*Math.sin(d/500) + 6*Math.sin(d/180 + 1) + 2*Math.sin(d/70 + 2), 'country', 0.007, 320, 3),
+  fromFn('coast', 'Coastal Path', 'A mostly flat 10K beside the ocean, lined with palms. Good for a tempo run.', 10000,
+    d => 6*Math.sin(d/900) + 3*Math.sin(d/310 + .5), 'coast', 0.004, 450, 17),
+  fromGrades('repeats', 'Hill Repeats', 'Park paths: a warm-up, then 6 × 300 m at 7% with easy recoveries.',
+    [[800, 0], ...Array.from({length:6}, () => [[300, 7], [400, -1.5]]).flat(), [600, 0]], 'park', 0.008, 220, 41),
+  fromFn('alpine', 'Alpine Climb', 'A twisting 5 km mountain climb averaging 6%, through pine forest.', 6000, d => {
+    const c = clamp((d - 500) / 5000, 0, 1);
+    return 300*c + 10*Math.sin(Math.PI*c)*Math.sin((d - 500)/220); }, 'alpine', 0.016, 170, 59),
+];
+try { const g = JSON.parse(localStorage.getItem('trailrun-gpx') || 'null'); if (g && g.elev) ROUTES.push(finishRoute(g.id, g.name, g.desc, g.elev, g.curv, 'country')); } catch (e) {}
+
+function parseGPX(text, fname){
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  let pts = [...doc.getElementsByTagName('trkpt')];
+  if (pts.length < 2) pts = [...doc.getElementsByTagName('rtept')];
+  if (pts.length < 2) throw new Error('No track points found in that GPX file.');
+  const R = 6371000, rad = Math.PI / 180; let cum = 0, prev = null; const raw = [];
+  for (const p of pts){
+    const lat = +p.getAttribute('lat'), lon = +p.getAttribute('lon');
+    const ee = p.getElementsByTagName('ele')[0]; const ele = ee ? parseFloat(ee.textContent) : NaN;
+    if (prev){ const dLat = (lat - prev.lat)*rad, dLon = (lon - prev.lon)*rad;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat*rad)*Math.cos(prev.lat*rad)*Math.sin(dLon/2)**2;
+      cum += 2*R*Math.asin(Math.min(1, Math.sqrt(a))); }
+    raw.push({d:cum, e:ele, lat, lon}); prev = {lat, lon};
+  }
+  if (cum < 200) throw new Error('That track is shorter than 200 m.');
+  let last = (raw.find(r => !isNaN(r.e)) || {e:0}).e;
+  for (const r of raw){ if (isNaN(r.e)) r.e = last; else last = r.e; }
+  const elev = [], lats = [], lons = []; let j = 0;
+  for (let d = 0; d <= cum; d += 10){
+    while (j < raw.length - 2 && raw[j+1].d < d) j++;
+    const a = raw[j], b = raw[j+1]; const f = b.d > a.d ? clamp((d - a.d)/(b.d - a.d), 0, 1) : 0;
+    elev.push(a.e + (b.e - a.e)*f); lats.push(a.lat + (b.lat - a.lat)*f); lons.push(a.lon + (b.lon - a.lon)*f);
+  }
+  // bends: heading change between resampled points
+  const brg = [];
+  for (let i = 0; i < lats.length - 1; i++){
+    const p1 = lats[i]*rad, p2 = lats[i+1]*rad, dl = (lons[i+1] - lons[i])*rad;
+    brg.push(Math.atan2(Math.sin(dl)*Math.cos(p2), Math.cos(p1)*Math.sin(p2) - Math.sin(p1)*Math.cos(p2)*Math.cos(dl)));
+  }
+  brg.push(brg.length ? brg[brg.length - 1] : 0);
+  const curv = [0];
+  for (let i = 1; i < brg.length; i++){ let a = brg[i] - brg[i-1]; a = Math.atan2(Math.sin(a), Math.cos(a)); curv.push(clamp(a/10, -0.06, 0.06)); }
+  const nm = doc.getElementsByTagName('name')[0];
+  const name = (nm && nm.textContent.trim()) || fname.replace(/\.gpx$/i, '');
+  return finishRoute('gpx:' + name, name, 'Imported from ' + fname, smoothArr(elev, 4), smoothArr(curv, 3), 'country');
+}
+
+/* ------------------------------------------------------------------ state */
+const S = {route:null, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:0, speed:0,
+  grade:0, target:0, bias:0, legPhase:0, pacers:[], ghost:null, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0};
+const TM = {mode:'none', dev:null, cp:null, speed:null, incline:null, hr:null, incRange:null, spdRange:null,
+  control:false, lastSent:null, lastSentAt:0, wantConnected:false};
+const SIM = {speed:0, incline:0};
+const HRM = {hr:null, dev:null};
+
+function elevAt(d){
+  const r = S.route; if (!r) return 0;
+  d = clamp(d, 0, r.length);
+  const i = d / r.step, i0 = Math.floor(i), i1 = Math.min(r.elev.length - 1, i0 + 1), f = i - i0;
+  return r.elev[i0]*(1 - f) + r.elev[i1]*f;
+}
+function gradeAt(d){ const w = settings.smooth / 2; return (elevAt(d + w) - elevAt(d - w)) / (2*w) * 100; }
+function curSpeed(){ return TM.mode === 'ble' ? (TM.speed ?? 0) : TM.mode === 'sim' ? SIM.speed : 0; }
+function curIncline(){
+  if (TM.mode === 'ble') return TM.incline ?? TM.lastSent;
+  if (TM.mode === 'sim') return SIM.incline;
+  return null;
+}
+function stepEff(){ return Math.max(settings.step, (TM.incRange && TM.incRange.inc) || 0.1); }
+function effMin(){ return TM.incRange ? Math.max(settings.minInc, TM.incRange.min) : settings.minInc; }
+function effMax(){ return TM.incRange ? Math.min(settings.maxInc, TM.incRange.max) : settings.maxInc; }
+
+/* ------------------------------------------------------------------ ui helpers */
+let toastT;
+function toast(msg, ms = 4500){ const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add('hidden'), ms); }
+function log(msg, cls){ const l = $('#log'); const d = document.createElement('div'); if (cls) d.className = cls;
+  d.textContent = new Date().toLocaleTimeString() + '  ' + msg; l.appendChild(d); l.scrollTop = l.scrollHeight; }
+function fmtTime(s){ s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; }
+function fmtPace(sPerKm){ if (!isFinite(sPerKm) || sPerKm <= 0 || sPerKm > 3600) return '--:--';
+  const m = Math.floor(sPerKm/60), s = Math.round(sPerKm%60); return s === 60 ? `${m+1}:00` : `${m}:${String(s).padStart(2,'0')}`; }
+function parsePace(s){ const m = /^(\d{1,2}):(\d{1,2})$/.exec(String(s).trim()); return m ? (+m[1])*60 + (+m[2]) : null; }
+let actx;
+function beep(f = 880){ try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.value = f; const t = actx.currentTime; g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.35); } catch (e) {} }
+
+function setTmPill(state, label){
+  const p = $('#pTm'); p.classList.remove('on','busy','sim');
+  if (state === 'on') p.classList.add('on'); if (state === 'busy') p.classList.add('busy');
+  $('#pTmTxt').textContent = label || 'Connect treadmill';
+  $('#bStop').classList.toggle('hidden', !(TM.mode === 'ble' && TM.cp));
+}
+
+/* ------------------------------------------------------------------ Bluetooth FTMS */
+const FTMS = 0x1826, TREADMILL_DATA = 0x2acd, CONTROL_POINT = 0x2ad9, INC_RANGE = 0x2ad5, SPD_RANGE = 0x2ad4;
+let gq = Promise.resolve();
+function gatt(fn){ const p = gq.then(fn); gq = p.catch(() => {}); return p; }
+async function cpWrite(bytes, label){
+  if (!TM.cp) return false; const buf = new Uint8Array(bytes);
+  try { await gatt(() => TM.cp.writeValueWithResponse ? TM.cp.writeValueWithResponse(buf) : TM.cp.writeValue(buf));
+    log('→ ' + label); return true; }
+  catch (e) { log('✗ ' + label + ': ' + e.message, 'bad'); return false; }
+}
+async function requestControl(){ const ok = await cpWrite([0x00], 'request control'); if (ok) TM.control = true; return ok; }
+async function ensureControl(){ if (!TM.control) await requestControl(); }
+async function setIncline(p){ await ensureControl(); const v = Math.round(p*10); return cpWrite([0x03, v & 0xff, (v >> 8) & 0xff], `set incline ${p.toFixed(1)}%`); }
+async function setSpeed(k){ await ensureControl(); const v = Math.round(k*100); return cpWrite([0x02, v & 0xff, (v >> 8) & 0xff], `set speed ${k.toFixed(1)} km/h`); }
+async function startBelt(){ await ensureControl(); return cpWrite([0x07], 'start belt'); }
+async function stopBelt(){ await ensureControl(); return cpWrite([0x08, 0x01], 'stop belt'); }
+
+function onTreadmillData(e){
+  const dv = e.target.value; if (dv.byteLength < 2) return;
+  const f = dv.getUint16(0, true); let i = 2; const has = n => i + n <= dv.byteLength;
+  if (!(f & 0x0001) && has(2)){ TM.speed = dv.getUint16(i, true) / 100; i += 2; }  // bit0 = 0 → speed present
+  if (f & 0x0002) i += 2;                                    // average speed
+  if (f & 0x0004) i += 3;                                    // total distance
+  if (f & 0x0008){ if (has(4)) TM.incline = dv.getInt16(i, true) / 10; i += 4; } // inclination + ramp angle
+  if (f & 0x0010) i += 4;                                    // elevation gain
+  if (f & 0x0020) i += 1;                                    // instantaneous pace
+  if (f & 0x0040) i += 1;                                    // average pace
+  if (f & 0x0080) i += 5;                                    // energy
+  if ((f & 0x0100) && has(1)){ const h = dv.getUint8(i); TM.hr = h || null; i += 1; }
+}
+function onControlResponse(e){
+  const dv = e.target.value; if (dv.byteLength < 3 || dv.getUint8(0) !== 0x80) return;
+  const op = dv.getUint8(1), res = dv.getUint8(2);
+  const ops = {0:'request control', 2:'set speed', 3:'set incline', 7:'start', 8:'stop/pause'};
+  const rs = {1:'ok', 2:'not supported', 3:'invalid parameter', 4:'failed', 5:'control not permitted'};
+  if (res === 1) return;
+  log(`Treadmill replied "${rs[res] || res}" to ${ops[op] || 'op ' + op}`, 'bad');
+  if (res === 5) TM.control = false;
+  if (op === 3 && res === 2) toast("This treadmill doesn't accept incline commands over Bluetooth. Switch to Manual mode and follow the incline prompts.", 9000);
+}
+
+async function connectTreadmill(scanAll){
+  if (!navigator.bluetooth){ toast("This browser doesn't support Web Bluetooth. Use Chrome or Edge on a computer, Android or Chromebook. On iPhone or iPad, use the Bluefy browser.", 9000); return; }
+  if (TM.mode === 'ble' && TM.dev && TM.dev.gatt.connected){
+    if (confirmDisconnect()) { TM.wantConnected = false; TM.dev.gatt.disconnect(); } return; }
+  try {
+    const opts = scanAll ? {acceptAllDevices:true, optionalServices:[FTMS, 'heart_rate', 'device_information']}
+                         : {filters:[{services:[FTMS]}], optionalServices:['heart_rate', 'device_information']};
+    const dev = await navigator.bluetooth.requestDevice(opts);
+    if (TM.mode === 'sim') toggleSim(false);
+    await setupTreadmill(dev);
+  } catch (e) {
+    if (e.name !== 'NotFoundError'){ log('Connect failed: ' + e.message, 'bad'); toast(e.message, 7000); }
+    if (TM.mode !== 'ble') setTmPill('off');
+  }
+}
+function confirmDisconnect(){ return window.confirm('Disconnect the treadmill?'); }
+async function setupTreadmill(dev){
+  setTmPill('busy', 'Connecting…'); TM.dev = dev; TM.wantConnected = true;
+  if (!dev._trHooked){ dev.addEventListener('gattserverdisconnected', onTmDisconnect); dev._trHooked = true; }
+  const server = await dev.gatt.connect();
+  let svc;
+  try { svc = await server.getPrimaryService(FTMS); }
+  catch (e) { dev.gatt.disconnect(); throw new Error(`"${dev.name || 'That device'}" has no FTMS fitness service, so no standard app can control it. Try Manual mode.`); }
+  const td = await svc.getCharacteristic(TREADMILL_DATA);
+  td.addEventListener('characteristicvaluechanged', onTreadmillData);
+  await td.startNotifications();
+  TM.cp = null;
+  try { const cp = await svc.getCharacteristic(CONTROL_POINT);
+    cp.addEventListener('characteristicvaluechanged', onControlResponse);
+    await cp.startNotifications(); TM.cp = cp; }
+  catch (e) { log("No control point: speed can be read, but the incline can't be set over Bluetooth.", 'bad'); }
+  try { const r = await (await svc.getCharacteristic(INC_RANGE)).readValue();
+    TM.incRange = {min:r.getInt16(0, true)/10, max:r.getInt16(2, true)/10, inc:r.getUint16(4, true)/10};
+    log(`Incline range ${TM.incRange.min}% to ${TM.incRange.max}% (step ${TM.incRange.inc}%)`); } catch (e) { TM.incRange = null; }
+  try { const r = await (await svc.getCharacteristic(SPD_RANGE)).readValue();
+    TM.spdRange = {min:r.getUint16(0, true)/100, max:r.getUint16(2, true)/100, inc:r.getUint16(4, true)/100};
+    log(`Speed range ${TM.spdRange.min} to ${TM.spdRange.max} km/h`); } catch (e) { TM.spdRange = null; }
+  TM.mode = 'ble'; TM.control = false; TM.lastSent = null; TM.lastSentAt = 0;
+  if (TM.cp) await requestControl();
+  log(`Connected to ${dev.name || 'treadmill'}${TM.cp ? ' (incline control available)' : ' (read-only)'}`);
+  setTmPill('on', dev.name || 'Treadmill');
+  toast(TM.cp ? 'Treadmill connected. Incline control is on.' : "Treadmill connected in read-only mode. The app follows your speed but can't set the incline.");
+}
+let reconnectTries = 0;
+function onTmDisconnect(){
+  log('Treadmill disconnected', 'bad'); TM.control = false; TM.speed = 0;
+  if (!TM.wantConnected || !TM.dev){ TM.mode = 'none'; TM.cp = null; setTmPill('off'); return; }
+  setTmPill('busy', 'Reconnecting…');
+  if (reconnectTries++ < 3) setTimeout(() => setupTreadmill(TM.dev).then(() => reconnectTries = 0).catch(err => { log('Reconnect failed: ' + err.message, 'bad'); onTmDisconnect(); }), 1500);
+  else { TM.mode = 'none'; TM.cp = null; reconnectTries = 0; setTmPill('off'); toast('Lost the treadmill. Click "Connect treadmill" to reconnect.', 7000); }
+}
+
+async function connectHR(){
+  if (!navigator.bluetooth){ toast("This browser doesn't support Web Bluetooth."); return; }
+  try {
+    const dev = await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+    $('#pHr').classList.add('busy');
+    const s = await dev.gatt.connect(); const svc = await s.getPrimaryService('heart_rate');
+    const ch = await svc.getCharacteristic('heart_rate_measurement');
+    ch.addEventListener('characteristicvaluechanged', e => { const v = e.target.value; const f = v.getUint8(0);
+      HRM.hr = (f & 1) ? v.getUint16(1, true) : v.getUint8(1); });
+    await ch.startNotifications(); HRM.dev = dev;
+    dev.addEventListener('gattserverdisconnected', () => { HRM.hr = null; $('#pHr').classList.remove('on'); $('#pHrTxt').textContent = 'Heart rate'; });
+    $('#pHr').classList.remove('busy'); $('#pHr').classList.add('on'); $('#pHrTxt').textContent = dev.name || 'HR strap';
+  } catch (e) { $('#pHr').classList.remove('busy'); if (e.name !== 'NotFoundError') toast(e.message); }
+}
+
+function toggleSim(on){
+  if (on === undefined) on = TM.mode !== 'sim';
+  if (on && TM.mode === 'ble'){ toast('Disconnect the treadmill first.'); return; }
+  TM.mode = on ? 'sim' : 'none';
+  $('#pSim').classList.toggle('sim', on);
+  if (on){ SIM.speed = SIM.speed || 8; SIM.incline = 0;
+    toast("Manual mode: set the app's speed to match your treadmill with + / − (or the ↑ ↓ keys). Change the incline on the console when you hear a beep.", 8000); }
+}
+
+/* ------------------------------------------------------------------ control loop */
+function controlTick(){
+  if (!S.route) return;
+  S.grade = gradeAt(S.dist);
+  const ahead = S.dist + (S.speed/3.6) * settings.lookahead;
+  let g = gradeAt(ahead) * settings.difficulty / 100 + S.bias;
+  const st = stepEff();
+  g = clamp(Math.round(g / st) * st, effMin(), effMax());
+  const now = performance.now();
+  if (S.phase !== 'run'){ S.target = g; return; }
+  if (TM.mode === 'ble' && TM.cp){
+    S.target = g;
+    if (TM.lastSent === null || (Math.abs(g - TM.lastSent) >= st - 1e-6 && now - TM.lastSentAt >= 3000)){
+      TM.lastSent = g; TM.lastSentAt = now; setIncline(g); }
+  } else {
+    // manual / read-only: announce changes with hysteresis so you are not adjusting constantly
+    if (Math.abs(g - S.target) >= Math.max(1, st) && now - S.lastAnn > 8000){
+      const up = g > S.target; S.target = g; S.lastAnn = now; beep(up ? 990 : 660); flashIncl(); }
+  }
+}
+function forceIncline(){ TM.lastSentAt = 0; S.lastAnn = 0; controlTick(); }
+function flashIncl(){ const c = $('#inclCard'); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1200); }
+
+/* ------------------------------------------------------------------ pacers & ghost */
+function buildPacers(){
+  const out = [];
+  const add = (on, v, color, rgb) => { const p = parsePace(v); if (on && p) out.push({name:'Pacer ' + fmtPace(p), pace:p, color, rgb, dist:0, ph:Math.random()*6}); };
+  add(settings.pacer1, settings.pace1, '#38c6a8', [40, 190, 160]); add(settings.pacer2, settings.pace2, '#b48cff', [170, 120, 250]);
+  return out;
+}
+function pacerSpeed(p){ const g = gradeAt(p.dist); const f = g > 0 ? 1 + 0.033*g : Math.max(0.88, 1 + 0.018*g); return (1000 / p.pace) / f; }
+function ghostKey(){ return 'trailrun-ghost-' + S.route.id; }
+function loadGhost(){ try { return JSON.parse(localStorage.getItem(ghostKey()) || 'null'); } catch (e) { return null; } }
+function ghostDist(){
+  const g = S.ghost; if (!g || !g.rec.length) return null; const r = g.rec, t = S.moving;
+  if (t >= r[r.length-1][0]) return r[r.length-1][1];
+  let lo = 0, hi = r.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (r[m][0] <= t) lo = m; else hi = m; }
+  const a = r[lo], b = r[hi]; const f = b[0] > a[0] ? (t - a[0])/(b[0] - a[0]) : 0; return a[1] + (b[1] - a[1])*f;
+}
+
+/* ------------------------------------------------------------------ run flow */
+function selectRoute(id){
+  S.route = ROUTES.find(r => r.id === id) || ROUTES[0]; settings.routeId = S.route.id; saveSettings();
+  document.querySelectorAll('.route[data-id]').forEach(el => el.classList.toggle('sel', el.dataset.id === S.route.id));
+  resetRun();
+}
+function resetRun(){
+  Object.assign(S, {phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
+  S.pacers = buildPacers(); S.ghost = null; SIM.incline = 0;
+  $('#bStart').disabled = false; $('#bStart').textContent = 'Start run'; $('#bPause').disabled = true; $('#bEnd').disabled = true;
+}
+let wakeLock = null;
+async function startRun(){
+  closeSetup(); resetRun();
+  S.ghost = settings.ghost ? loadGhost() : null;
+  if (TM.mode === 'none') toast('No treadmill connected. Connect one, or turn on Manual mode, to start moving.', 6000);
+  S.phase = 'countdown'; $('#bStart').disabled = true;
+  const cd = $('#countdown'); cd.classList.remove('hidden');
+  if (TM.mode === 'ble' && TM.cp){ await ensureControl(); TM.lastSent = null; controlTick(); }
+  for (const n of ['3','2','1','GO']){ cd.textContent = n; beep(n === 'GO' ? 1200 : 700); await new Promise(r => setTimeout(r, 850)); }
+  cd.classList.add('hidden');
+  S.phase = 'run'; TM.lastSent = null; TM.lastSentAt = 0; S.target = -999; forceIncline();
+  if (TM.mode === 'ble' && settings.appStart) startBelt();
+  $('#bPause').disabled = false; $('#bEnd').disabled = false; $('#bStart').textContent = 'Running';
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+}
+function togglePause(){ if (S.phase !== 'run') return; S.paused = !S.paused; $('#bPause').textContent = S.paused ? 'Resume' : 'Pause'; }
+function finishRun(completed){
+  if (S.phase !== 'run') return;
+  S.phase = 'done';
+  if (TM.mode === 'ble' && TM.cp){ const z = clamp(0, effMin(), effMax()); TM.lastSent = z; setIncline(z); }
+  try { wakeLock && wakeLock.release(); } catch (e) {}
+  let pb = false;
+  if (completed && S.ghostRec.length > 10){
+    const prev = loadGhost();
+    if (!prev || S.moving < prev.time){ pb = !!prev; try { localStorage.setItem(ghostKey(), JSON.stringify({time:S.moving, rec:S.ghostRec, date:Date.now()})); } catch (e) {} }
+  }
+  $('#sumTitle').textContent = completed ? (pb ? 'New best on this route!' : 'Route complete') : 'Run ended';
+  $('#sumSub').textContent = S.route.name + (completed && !pb && S.ghost ? ` · your best is ${fmtTime(S.ghost.time)}` : '');
+  const tiles = [['Distance', (S.dist/1000).toFixed(2), 'km'], ['Time', fmtTime(S.moving), ''],
+    ['Avg pace', fmtPace(S.dist > 10 ? S.moving/(S.dist/1000) : 0), '/km'], ['Climbed', Math.round(S.elevGain), 'm'],
+    ['Avg HR', S.hrN ? Math.round(S.hrSum/S.hrN) : '--', 'bpm']];
+  $('#sumStats').innerHTML = tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`).join('');
+  $('#summary').classList.remove('hidden');
+  $('#bPause').disabled = true; $('#bEnd').disabled = true; $('#bStart').disabled = false; $('#bStart').textContent = 'Start run';
+}
+
+/* ------------------------------------------------------------------ HUD */
+function updateHUD(){
+  const r = S.route, sp = S.speed;
+  $('#vPace').innerHTML = fmtPace(sp > 0.5 ? 3600/sp : 0) + '<small>/km</small>';
+  $('#vSpeed').innerHTML = sp.toFixed(1) + '<small>km/h</small>';
+  $('#vDist').innerHTML = (S.dist/1000).toFixed(2) + `<small>/ ${r ? (r.length/1000).toFixed(1) : '0'} km</small>`;
+  $('#vTime').textContent = fmtTime(S.moving);
+  $('#vElev').innerHTML = Math.round(S.elevGain) + '<small>m</small>';
+  const hr = HRM.hr ?? TM.hr; $('#vHr').innerHTML = (hr ?? '--') + '<small>bpm</small>';
+  $('#vLeft').innerHTML = r ? Math.max(0, (r.length - S.dist)/1000).toFixed(2) + '<small>km</small>' : '--';
+  $('#vAlt').innerHTML = Math.round(elevAt(S.dist)) + '<small>m</small>';
+  const g = S.grade; const ge = $('#vGrade'); ge.innerHTML = (g >= 0 ? '' : '−') + Math.abs(g).toFixed(1) + '<small>%</small>';
+  ge.style.color = g > 6 ? '#ff6b6b' : g > 3 ? '#ff9f43' : g > 0.8 ? '#ffd166' : g < -0.8 ? '#6ec6ff' : '#9be7c4';
+  const ci = curIncline(); $('#vIncl').textContent = ci == null ? '--' : ci.toFixed(1) + '%';
+  $('#vTarget').textContent = S.target < -100 ? '--' : S.target.toFixed(1) + '%';
+  $('#vBias').textContent = (S.bias > 0 ? '+' : '') + S.bias.toFixed(1) + '%';
+  const manual = S.phase === 'run' && !(TM.mode === 'ble' && TM.cp);
+  const mh = $('#manualHint'); mh.classList.toggle('hidden', !manual);
+  if (manual) mh.textContent = `Set your treadmill to ${S.target.toFixed(1)}%`;
+  // pacers panel
+  const rows = [];
+  const gap = (d, name, color) => { const m = d - S.dist; const v = Math.max(1, sp/3.6);
+    const txt = Math.abs(m) < 3 ? 'level' : `${Math.round(Math.abs(m))} m ${m > 0 ? 'ahead' : 'behind'} · ${Math.round(Math.abs(m)/v)}s`;
+    rows.push(`<div class="pac"><i style="background:${color}"></i><span>${name}</span><span>${txt}</span></div>`); };
+  if (S.phase !== 'setup'){ for (const p of S.pacers) gap(p.dist, p.name, p.color);
+    const gd = ghostDist(); if (gd != null) gap(gd, 'Best: ' + fmtTime(S.ghost.time), 'rgba(255,255,255,.7)'); }
+  $('#pacers').innerHTML = rows.join('');
+  if (hr && S.phase === 'run' && !S.paused){ S.hrSum += hr; S.hrN++; }
+}
+
+/* ------------------------------------------------------------------ drawing */
+const sc = $('#scene'), sx = sc.getContext('2d'), pc = $('#profile'), px = pc.getContext('2d');
+let W = 0, H = 0, PW = 0, PH = 0, DPR = 1;
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = sc.clientWidth; H = sc.clientHeight; sc.width = W*DPR; sc.height = H*DPR;
+  PW = pc.clientWidth; PH = pc.clientHeight; pc.width = PW*DPR; pc.height = PH*DPR;
+}
+window.addEventListener('resize', resize);
+function hsh(i){ let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
+function noise(x){ const i = Math.floor(x), f = x - i, u = f*f*(3 - 2*f); return hsh(i)*(1 - u) + hsh(i + 1)*u; }
+function roundRect(ctx, x, y, w, h, r){ ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function arrAt(arr, d){ const r = S.route; d = clamp(d, 0, r.length); const i = d/r.step, i0 = Math.floor(i), i1 = Math.min(arr.length - 1, i0 + 1), f = i - i0; return arr[i0]*(1 - f) + arr[i1]*f; }
+function rng(seed){ let a = (seed*2654435761) >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function mk(w, h){ const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+const shadeC = (c, k) => `rgb(${clamp(c[0]*k, 0, 255)|0},${clamp(c[1]*k, 0, 255)|0},${clamp(c[2]*k, 0, 255)|0})`;
+const TAU = Math.PI*2;
+
+/* ===================== scenery themes ===================== */
+const THEMES = {
+  country:{sky:['#2c68b0', '#78aee0', '#dfe8ec'], fog:[196, 211, 222], grass:[[96, 146, 60], [92, 141, 58]], plateau:[[100, 148, 62], [96, 143, 60]],
+    slope:[[82, 122, 54], [77, 115, 51]], shoulder:[[146, 136, 114], [138, 129, 108]], roadC:[72, 75, 80], roadW:3.3, lines:'yellow',
+    mtn:[[118, 144, 176], [92, 124, 118], [74, 108, 78]], snow:false, sea:null, bank:[{h:6, freq:160, thr:.42}, {h:5, freq:140, thr:.5}],
+    density:.62, spread:13, sprites:[['broad', 5], ['pine', 1.2], ['bush', 3], ['rock', .6], ['house', .35]], tuft:[78, 128, 52]},
+  coast:{sky:['#2a7cc9', '#8cc8ee', '#f1ead6'], fog:[212, 226, 234], grass:[[222, 204, 158], [216, 198, 152]], plateau:[[214, 196, 150], [208, 190, 146]],
+    slope:[[200, 182, 138], [192, 175, 132]], shoulder:[[198, 186, 160], [190, 178, 152]], roadC:[88, 90, 94], roadW:3.2, lines:'white',
+    mtn:[[140, 170, 194], [150, 172, 150], [176, 168, 130]], snow:false, sea:[28, 104, 150], beach:7, bank:[{h:3.5, freq:120, thr:.4}, null],
+    density:.42, spread:9, sprites:[['palm', 5], ['bush', 2], ['rock', 1.5]], tuft:[140, 150, 84]},
+  park:{sky:['#3a78c2', '#96c4ea', '#ebeedc'], fog:[208, 222, 222], grass:[[106, 166, 70], [101, 160, 67]], plateau:[[110, 168, 72], [105, 162, 69]],
+    slope:[[96, 150, 62], [92, 144, 60]], shoulder:[[120, 172, 82], [114, 166, 78]], roadC:[188, 172, 140], roadW:1.9, lines:null, gravel:true,
+    mtn:[[140, 162, 192], [110, 150, 120], [90, 134, 86]], snow:false, sea:null, bank:[{h:2.5, freq:90, thr:.45}, {h:2.2, freq:110, thr:.5}],
+    density:.68, spread:11, sprites:[['broad', 6], ['lamp', 2], ['bush', 3], ['bench', 1]], tuft:[84, 140, 58]},
+  alpine:{sky:['#1f5fae', '#86b8e6', '#e4ebef'], fog:[204, 218, 230], grass:[[76, 116, 64], [72, 110, 61]], plateau:[[72, 108, 60], [68, 103, 57]],
+    slope:[[116, 110, 104], [106, 101, 96]], shoulder:[[132, 126, 118], [124, 118, 110]], roadC:[68, 70, 76], roadW:3.1, lines:'yellow',
+    mtn:[[136, 156, 186], [100, 122, 146], [70, 96, 80]], snow:true, sea:null, rockSlope:true, bank:[{h:20, freq:210, thr:.22}, {h:6, freq:170, thr:.55}],
+    density:.72, spread:16, sprites:[['pine', 8], ['rock', 2.5], ['bush', .8]], tuft:[70, 108, 56]},
+};
+const VIEWS = {chase:{back:7, eye:2.0, lat:-0.55, cyf:0.37, fov:33}, fp:{back:0, eye:1.7, lat:0, cyf:0.48, fov:37}};
+const VEX = 1.5, SEG = 5, NSEG = 100, FOGD = 210;
+let FOG = [210, 220, 230];
+function mix(c, f){ return `rgb(${(c[0] + (FOG[0] - c[0])*f)|0},${(c[1] + (FOG[1] - c[1])*f)|0},${(c[2] + (FOG[2] - c[2])*f)|0})`; }
+function pick(list, u){ let tot = 0; for (const [, w] of list) tot += w; let x = u*tot; for (const [n, w] of list){ if ((x -= w) <= 0) return n; } return list[0][0]; }
+
+/* ===================== pre-rendered sprites ===================== */
+function genBroad(g, w, h, R, v){
+  const G = [[60, 110, 44], [72, 122, 48], [54, 100, 40], [84, 128, 54]][v % 4], cx = w/2;
+  const tg = g.createLinearGradient(cx - 11, 0, cx + 11, 0); tg.addColorStop(0, '#3a281b'); tg.addColorStop(.65, '#6e4d34'); tg.addColorStop(1, '#4a3322');
+  g.fillStyle = tg; g.beginPath(); g.moveTo(cx - 11, h); g.lineTo(cx + 11, h); g.lineTo(cx + 5, h*0.45); g.lineTo(cx - 5, h*0.45); g.closePath(); g.fill();
+  g.strokeStyle = '#4f3725'; g.lineCap = 'round';
+  for (let i = 0; i < 6; i++){ const y0 = h*(0.52 + R()*0.15), x1 = cx + (R() - 0.5)*w*0.62, y1 = h*(0.28 + R()*0.2);
+    g.lineWidth = 2.5 + R()*3.5; g.beginPath(); g.moveTo(cx, y0); g.quadraticCurveTo(cx + (x1 - cx)*0.3, y0 - (y0 - y1)*0.6, x1, y1); g.stroke(); }
+  const fcx = cx, fcy = h*0.4, FR = w*0.38, lobes = [];
+  for (let i = 0; i < 11; i++){ const a = R()*TAU, d = R()*0.6; lobes.push({x:fcx + Math.cos(a)*FR*d, y:fcy + Math.sin(a)*FR*d*0.85, r:FR*(0.3 + R()*0.24)}); }
+  g.fillStyle = shadeC(G, 0.5); for (const l of lobes){ g.beginPath(); g.arc(l.x, l.y, l.r*0.95, 0, TAU); g.fill(); }
+  const leaves = [];
+  for (const l of lobes) for (let k = 0; k < 55; k++){
+    const a = R()*TAU, d = Math.sqrt(R())*l.r, x = l.x + Math.cos(a)*d, y = l.y + Math.sin(a)*d;
+    const L = 0.66 + 0.34*((x - fcx)/FR*0.55 - (y - fcy)/FR*0.8) + 0.3*(d/l.r)*(Math.cos(a)*0.55 - Math.sin(a)*0.8) + (R() - 0.5)*0.22;
+    leaves.push({x, y, r:2.5 + R()*6.5, L}); }
+  leaves.sort((p, q) => p.L - q.L);
+  for (const p of leaves){ g.fillStyle = shadeC(G, clamp(p.L, 0.42, 1.5)); g.beginPath(); g.arc(p.x, p.y, p.r, 0, TAU); g.fill(); }
+}
+function genPine(g, w, h, R, v){
+  const G = [[30, 72, 46], [36, 80, 50], [28, 66, 44], [42, 86, 56]][v % 4], cx = w/2;
+  g.fillStyle = '#46311f'; g.fillRect(cx - 6, h*0.8, 12, h*0.2);
+  const n = 12;
+  for (let i = 0; i < n; i++){
+    const t = i/n, yb = h*0.9 - t*h*0.8, wd = (w*0.47)*(1 - t*0.9) + 4, th = h*0.15, drop = th*0.38;
+    const gr = g.createLinearGradient(cx - wd, 0, cx + wd, 0);
+    gr.addColorStop(0, shadeC(G, 0.55)); gr.addColorStop(0.55, shadeC(G, 0.95)); gr.addColorStop(1, shadeC(G, 1.3));
+    g.fillStyle = gr; g.beginPath(); g.moveTo(cx, yb - th);
+    g.quadraticCurveTo(cx + wd*0.45, yb - th*0.4, cx + wd, yb + drop);
+    let z = 0; for (let x = wd; x >= -wd; x -= 5){ g.lineTo(cx + x, yb + drop*(Math.abs(x)/wd)*0.9 - R()*6 + ((z++ & 1) ? 5 : 0)); }
+    g.lineTo(cx - wd, yb + drop); g.quadraticCurveTo(cx - wd*0.45, yb - th*0.4, cx, yb - th); g.fill();
+    g.strokeStyle = shadeC(G, 1.55); g.lineWidth = 1.1;
+    for (let k = 0; k < 12; k++){ const x = cx + R()*wd*0.85, y = yb - R()*th*0.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3 + R()*5, y + 3 + R()*3); g.stroke(); }
+  }
+}
+function genPalm(g, w, h, R){
+  const lean = (R() - 0.5)*w*0.25, bx = w/2, tx = w/2 + lean, ty = h*0.3, qx = bx + lean*0.05, qy = h*0.62;
+  for (let i = 0; i <= 34; i++){ const t = i/34, u = 1 - t;
+    const x = u*u*bx + 2*u*t*qx + t*t*tx, y = u*u*h + 2*u*t*qy + t*t*ty, rw = 9 - 3.5*t;
+    g.fillStyle = (i & 1) ? '#8b6c4a' : '#7a5c3d'; g.beginPath(); g.ellipse(x, y, rw, 5, 0, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,230,190,.25)'; g.beginPath(); g.ellipse(x + rw*0.35, y, rw*0.35, 3, 0, 0, TAU); g.fill(); }
+  const fr = [];
+  for (let i = 0; i < 10; i++) fr.push(-Math.PI + (i/9)*Math.PI + (R() - 0.5)*0.35);
+  fr.sort((a, b) => Math.sin(b) - Math.sin(a));
+  for (const a of fr){
+    const len = w*(0.3 + R()*0.1), ex = tx + Math.cos(a)*len, ey = ty + Math.sin(a)*len*0.45 + len*0.45;
+    const cxp = tx + Math.cos(a)*len*0.55, cyp = ty + Math.sin(a)*len*0.3 - len*0.18;
+    const lit = 0.8 + 0.4*Math.cos(a + 0.6);
+    for (let t = 0.08; t <= 1; t += 0.045){ const u = 1 - t;
+      const x = u*u*tx + 2*u*t*cxp + t*t*ex, y = u*u*ty + 2*u*t*cyp + t*t*ey;
+      const dx = 2*u*(cxp - tx) + 2*t*(ex - cxp), dy = 2*u*(cyp - ty) + 2*t*(ey - cyp), L = Math.hypot(dx, dy) || 1;
+      const nx = -dy/L, ny = dx/L, ll = (1 - t)*len*0.2 + 5;
+      g.lineWidth = 2.2; g.strokeStyle = shadeC([58, 134, 64], lit*(0.85 + R()*0.3));
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + nx*ll + dx/L*ll*0.4, y + ny*ll + dy/L*ll*0.4 + 4); g.stroke();
+      g.strokeStyle = shadeC([58, 134, 64], lit*0.7);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - nx*ll + dx/L*ll*0.4, y - ny*ll + dy/L*ll*0.4 + 4); g.stroke(); }
+    g.strokeStyle = shadeC([70, 120, 60], lit*0.8); g.lineWidth = 2.5; g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo(cxp, cyp, ex, ey); g.stroke();
+  }
+  g.fillStyle = '#5b4026'; for (let i = 0; i < 4; i++){ g.beginPath(); g.arc(tx - 8 + R()*16, ty + 6 + R()*6, 5, 0, TAU); g.fill(); }
+}
+function genBush(g, w, h, R, v){
+  const G = [[66, 116, 50], [80, 126, 56], [58, 104, 46]][v % 3], cx = w/2, cyb = h*0.62, rx = w*0.44, ry = h*0.56, pts = [];
+  for (let i = 0; i < 160; i++){ const a = R()*Math.PI, d = Math.sqrt(R());
+    const x = cx + Math.cos(a)*rx*d, y = cyb - Math.sin(a)*ry*d + h*0.32*R()*0.4;
+    pts.push({x, y, r:5 + R()*9, L:0.62 + 0.38*((x - cx)/rx*0.5 - (y - cyb)/ry*0.8) + (R() - 0.5)*0.2}); }
+  pts.sort((a, b) => a.L - b.L);
+  for (const p of pts){ g.fillStyle = shadeC(G, clamp(p.L, 0.45, 1.45)); g.beginPath(); g.arc(p.x, Math.min(p.y, h - p.r*0.6), p.r, 0, TAU); g.fill(); }
+}
+function genRock(g, w, h, R){
+  const cx = w/2, base = h, pts = [], n = 9;
+  for (let i = 0; i <= n; i++){ const a = Math.PI + (i/n)*Math.PI, rr = 0.75 + R()*0.25; pts.push([cx + Math.cos(a)*w*0.46*rr, base + Math.sin(a)*h*0.92*rr]); }
+  const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#8d8a85'); gr.addColorStop(.6, '#9e9a94'); gr.addColorStop(1, '#6a6762');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(pts[0][0], base); for (const p of pts) g.lineTo(p[0], p[1]); g.closePath(); g.fill();
+  const top = pts[(n/2 + 1)|0];
+  for (let i = 1; i < pts.length - 1; i++){ g.fillStyle = `rgba(${i > n/2 ? '255,255,255' : '0,0,0'},${0.05 + R()*0.12})`;
+    g.beginPath(); g.moveTo(top[0], top[1] + 8); g.lineTo(pts[i][0], pts[i][1]); g.lineTo(pts[i+1][0], pts[i+1][1]); g.closePath(); g.fill(); }
+  g.strokeStyle = 'rgba(40,38,36,.35)'; g.lineWidth = 1.5;
+  for (let i = 0; i < 3; i++){ const x = cx + (R() - 0.5)*w*0.5, y = base - R()*h*0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5)*20, y + 10 + R()*14); g.stroke(); }
+}
+function genCloud(g, w, h, R){
+  for (let i = 0; i < 16; i++){ const x = w*(0.15 + R()*0.7), y = h*(0.35 + R()*0.35), r = h*(0.18 + R()*0.22);
+    const gr = g.createRadialGradient(x, y - r*0.2, 0, x, y, r);
+    const sh = y > h*0.55 ? '232,236,242' : '255,255,255';
+    gr.addColorStop(0, `rgba(${sh},.95)`); gr.addColorStop(0.6, `rgba(${sh},.6)`); gr.addColorStop(1, `rgba(${sh},0)`);
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+}
+const SPRDEF = {
+  broad:{n:4, w:256, h:320, gen:genBroad, ww:6.6, wh:8.2}, pine:{n:4, w:160, h:384, gen:genPine, ww:4.3, wh:10.5},
+  palm:{n:3, w:320, h:384, gen:genPalm, ww:7.2, wh:8.6}, bush:{n:3, w:192, h:112, gen:genBush, ww:2.6, wh:1.5},
+  rock:{n:3, w:192, h:128, gen:genRock, ww:2.1, wh:1.4},
+};
+const FOGL = [0, .12, .24, .36, .48, .6, .72, .84];
+let SPR = {}, SPRFOG = null, CLOUDS = null;
+function getSprite(type, variant, f){
+  if (SPRFOG !== FOG){ SPR = {}; SPRFOG = FOG; }
+  const def = SPRDEF[type], key = type + variant;
+  let e = SPR[key];
+  if (!e){ const c = mk(def.w, def.h); def.gen(c.getContext('2d'), def.w, def.h, rng(variant*977 + type.length*131), variant); e = SPR[key] = [c]; }
+  const li = clamp(Math.round(f/0.12), 0, FOGL.length - 1);
+  if (!e[li]){ const c = mk(def.w, def.h), g = c.getContext('2d'); g.drawImage(e[0], 0, 0);
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(${FOG[0]},${FOG[1]},${FOG[2]},${FOGL[li]})`; g.fillRect(0, 0, def.w, def.h); e[li] = c; }
+  return e[li];
+}
+
+/* ===================== sky & distant mountains ===================== */
+function ridge(ctx, off, baseY, amp, freq, rgb, fogAmt, seed, snow){
+  ctx.beginPath(); ctx.moveTo(-8, baseY + 2);
+  for (let x = -8; x <= W + 8; x += 5){ const wx = (x + off)/freq;
+    const n = noise(wx + seed)*0.5 + (1 - Math.abs(2*noise(wx*2.1 + seed*3) - 1))*0.36 + noise(wx*7.3 + seed)*0.14;
+    ctx.lineTo(x, baseY - n*amp); }
+  ctx.lineTo(W + 8, baseY + 2); ctx.closePath();
+  const gr = ctx.createLinearGradient(0, baseY - amp, 0, baseY);
+  gr.addColorStop(0, mix(rgb.map(c => c*1.08), fogAmt)); gr.addColorStop(1, mix(rgb.map(c => c*0.82), Math.min(0.95, fogAmt + 0.3)));
+  ctx.fillStyle = gr; ctx.fill();
+  if (snow){ ctx.save(); ctx.clip(); const sg = ctx.createLinearGradient(0, baseY - amp, 0, baseY - amp*0.45);
+    sg.addColorStop(0, 'rgba(252,253,255,.95)'); sg.addColorStop(1, 'rgba(252,253,255,0)'); ctx.fillStyle = sg; ctx.fillRect(0, 0, W, baseY - amp*0.4); ctx.restore(); }
+}
+
+/* ===================== main renderer ===================== */
+function bankH(d, side, th){
+  const b = th.bank && th.bank[side < 0 ? 0 : 1]; if (!b) return 0;
+  const v = (noise(d/b.freq + (side < 0 ? 3.7 : 91.3)) - b.thr)/(1 - b.thr);
+  return v > 0 ? b.h*v*v*(3 - 2*v) : 0;
+}
+function drawScene(t){
+  const ctx = sx; ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const r = S.route, th = THEMES[(r && r.theme) || 'country']; FOG = th.fog;
+  const V = VIEWS.fp, self = false;
+  const cx = W/2, cy = Math.round(H*V.cyf);
+  const camD = S.dist - V.back;
+  const head = r ? arrAt(r.head, camD) : 0, hw = Math.atan2(Math.sin(head), Math.cos(head));
+  if (!CLOUDS){ CLOUDS = []; for (let i = 0; i < 5; i++){ const c = mk(420, 170); genCloud(c.getContext('2d'), 420, 170, rng(i*71 + 5)); CLOUDS.push(c); } }
+
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, cy);
+  sky.addColorStop(0, th.sky[0]); sky.addColorStop(0.62, th.sky[1]); sky.addColorStop(1, th.sky[2]);
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, cy + 2);
+  const sunX = W*0.7 - hw*W*0.9, sunY = cy*0.3, sunR = Math.min(W, H);
+  let gr = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunR*0.45);
+  gr.addColorStop(0, 'rgba(255,246,220,.9)'); gr.addColorStop(0.08, 'rgba(255,244,214,.55)'); gr.addColorStop(1, 'rgba(255,244,214,0)');
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, cy + 2);
+  ctx.fillStyle = '#fffdf4'; ctx.beginPath(); ctx.arc(sunX, sunY, sunR*0.022, 0, TAU); ctx.fill();
+  for (let i = 0; i < 11; i++){
+    const img = CLOUDS[i % 5], span = W*1.9, raw = hsh(i*31 + 7)*span - head*W*0.45 + t*0.0022*(1 + i%3);
+    const x = ((raw % span) + span) % span - W*0.45, y = cy*(0.04 + hsh(i*7 + 1)*0.5), k = (0.55 + hsh(i*3)*0.95)*(W/1280)*(0.6 + y/cy*0.6);
+    ctx.globalAlpha = 0.9; ctx.drawImage(img, x, y, 420*k, 170*k*0.75); }
+  ctx.globalAlpha = 1;
+  ridge(ctx, head*W*0.22, cy + 1, H*0.26, 270, th.mtn[0], 0.42, 11, th.snow);
+  ridge(ctx, head*W*0.38 + 300, cy + 1, H*0.16, 170, th.mtn[1], 0.28, 37, th.snow);
+  ridge(ctx, head*W*0.6 + 700, cy + 1, H*0.08, 105, th.mtn[2], 0.16, 71, false);
+  gr = ctx.createLinearGradient(0, cy - H*0.1, 0, cy + H*0.03);
+  gr.addColorStop(0, `rgba(${FOG},0)`); gr.addColorStop(0.75, `rgba(${FOG},.55)`); gr.addColorStop(1, `rgba(${FOG},.2)`);
+  ctx.fillStyle = gr; ctx.fillRect(0, cy - H*0.1, W, H*0.13);
+  ctx.fillStyle = mix(th.grass[0], 0.72); ctx.fillRect(0, cy + 1, W, H - cy);
+  if (!r) return;
+
+  // ---- camera & projection
+  const RW = th.roadW, lane = th.lines ? RW*0.45 : 0, L0 = RW + 0.9 + 1.0;
+  const moving = S.speed > 0.3;
+  const camY = elevAt(S.dist)*VEX + V.eye + (self ? 0 : (moving ? Math.abs(Math.sin(S.legPhase))*0.05 : 0));
+  const camX = lane + V.lat + (!self && moving ? Math.sin(S.legPhase)*0.025 : 0);
+  const F = (W/2)/Math.tan(V.fov*Math.PI/180);
+  const P = []; let x = 0, z = 0, h = 0, dp = camD;
+  const base = Math.floor(camD/SEG);
+  const ds = [camD + 0.5]; for (let k = 1; k <= NSEG; k++) ds.push((base + k)*SEG);
+  for (const d of ds){
+    const st = d - dp; h = clamp(h + arrAt(r.curv, dp + st/2)*st, -1.35, 1.35);
+    x += Math.sin(h)*st; z += Math.cos(h)*st; dp = d;
+    const y = elevAt(d)*VEX, s = F/z;
+    P.push({d, x, y, z, h, s, sx:cx + (x - camX)*s, sy:cy - (y - camY)*s, bk:[bankH(d, -1, th), bankH(d, 1, th)]});
+  }
+  const pt = (p, lat, yo = 0) => [p.sx + lat*p.s, p.sy - yo*p.s];
+  const Q = (a, b, l1, l2, ya1 = 0, ya2 = 0, yb1 = ya1, yb2 = ya2) => {
+    const p1 = pt(a, l1, ya1), p2 = pt(a, l2, ya2), p3 = pt(b, l2, yb2), p4 = pt(b, l1, yb1);
+    ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]); ctx.closePath(); ctx.fill(); };
+  const groundOff = (a, b, u, lat) => { const sd = lat < 0 ? 0 : 1, hh = a.bk[sd] + (b.bk[sd] - a.bk[sd])*u, L1 = L0 + 2 + hh*0.9;
+    return hh*clamp((Math.abs(lat) - L0)/(L1 - L0), 0, 1); };
+  const proj = (a, b, d, lat, lift = 0) => {
+    const u = clamp((d - a.d)/(b.d - a.d), 0, 1), hh = a.h + (b.h - a.h)*u;
+    const wx = a.x + (b.x - a.x)*u + lat*Math.cos(hh), wz = a.z + (b.z - a.z)*u - lat*Math.sin(hh);
+    const wy = a.y + (b.y - a.y)*u + groundOff(a, b, u, lat) + lift;
+    if (wz < 0.8) return null; const s = F/wz;
+    return {X:cx + (wx - camX)*s, Y:cy - (wy - camY)*s, s, z:wz};
+  };
+
+  // runners on the road
+  const runners = [];
+  if (S.phase !== 'setup'){
+    const gd = ghostDist(); if (gd != null) runners.push({d:gd, lat:lane + 0.25, rgb:[235, 238, 245], alpha:.4, label:'Best', ph:S.legPhase + 1});
+    S.pacers.forEach((p, i) => runners.push({d:p.dist, lat:lane + (i ? 0.75 : -0.75), rgb:p.rgb, alpha:1, label:p.name, ph:p.ph}));
+  }
+  if (self) runners.push({d:S.dist, lat:lane, rgb:[255, 122, 61], alpha:1, label:null, ph:S.legPhase, self:true});
+
+  // ---- paint far → near
+  for (let k = P.length - 2; k >= 0; k--){
+    const a = P[k], b = P[k + 1], idx = Math.round(b.d/SEG) - 1, f = 1 - Math.exp(-b.z/FOGD), alt = idx & 1, near = b.z;
+    const front = b.sy < a.sy;
+    if (front){ ctx.fillStyle = mix(th.grass[alt], f); ctx.fillRect(0, b.sy, W, a.sy - b.sy + 1); }
+    // sea on the right (coast)
+    if (th.sea && front){ const sl = RW + 0.9 + th.beach;
+      ctx.fillStyle = mix(th.grass[alt].map(c => c*0.86), f); Q(a, b, sl - 1.6, sl, -0.05, -0.05);
+      ctx.fillStyle = mix(alt ? th.sea : th.sea.map(c => c + 7), f); Q(a, b, sl + 0.7, 400, -0.35, -0.35);
+      ctx.fillStyle = mix([238, 244, 246], f); Q(a, b, sl, sl + 0.7 + Math.sin(t/600 + idx*0.7)*0.25, -0.2, -0.3); }
+    // embankments / cuttings
+    for (const sd of [-1, 1]){
+      const i = sd < 0 ? 0 : 1, ha = a.bk[i], hb = b.bk[i]; if (ha < 0.05 && hb < 0.05) continue;
+      const La = L0 + 2 + ha*0.9, Lb = L0 + 2 + hb*0.9;
+      const sl = th.rockSlope && i === 0 ? th.slope[alt].map((c, j) => c*(0.9 + hsh(idx*3 + j)*0.2)) : th.slope[alt];
+      ctx.fillStyle = mix(sl.map(c => c*(sd < 0 ? 1.06 : 0.86)), f);
+      const p1 = pt(a, sd*L0), p2 = pt(a, sd*La, ha), p3 = pt(b, sd*Lb, hb), p4 = pt(b, sd*L0);
+      ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]); ctx.closePath(); ctx.fill();
+      if (th.rockSlope && i === 0 && near < 120 && ha > 2){ ctx.strokeStyle = mix([70, 66, 62], f); ctx.lineWidth = Math.max(1, 0.06*a.s);
+        for (let j = 0; j < 3; j++){ const u = hsh(idx*11 + j); const q1 = pt(a, sd*(L0 + (La - L0)*u), ha*u), q2 = pt(b, sd*(L0 + (Lb - L0)*(u + 0.1)), hb*(u + 0.1));
+          ctx.beginPath(); ctx.moveTo(q1[0], q1[1]); ctx.lineTo(q2[0], q2[1]); ctx.stroke(); } }
+      ctx.fillStyle = mix(th.plateau[alt], f);
+      const p5 = pt(a, sd*400, ha), p6 = pt(b, sd*400, hb);
+      ctx.beginPath(); ctx.moveTo(p2[0], p2[1]); ctx.lineTo(p5[0], p5[1]); ctx.lineTo(p6[0], p6[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath(); ctx.fill();
+    }
+    if (front){
+      ctx.fillStyle = mix(th.shoulder[alt], f); Q(a, b, -RW - 0.9, RW + 0.9);
+      const rk = 1 + (hsh(idx*17) - 0.5)*0.07 + alt*0.012;
+      ctx.fillStyle = mix(th.roadC.map(c => c*rk), f); Q(a, b, -RW, RW);
+      if (!th.gravel && near < 220){ ctx.fillStyle = mix(th.roadC.map(c => c*rk*0.95), f);
+        for (const l of [-0.75, -0.25, 0.25, 0.75]) Q(a, b, l*RW - 0.22, l*RW + 0.22); }
+      if (near < 30){
+        for (let j = 0; j < 34; j++){ const u = hsh(idx*101 + j), lat = (hsh(idx*57 + j*3) - 0.5)*2*RW, q = proj(a, b, a.d + (b.d - a.d)*u, lat); if (!q) continue;
+          ctx.fillStyle = (j & 1) ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.18)';
+          ctx.fillRect(q.X, q.Y, Math.max(1, 0.03*q.s), Math.max(1, 0.02*q.s)); } }
+      if (th.lines === 'yellow'){ ctx.fillStyle = mix([226, 184, 54], f); Q(a, b, -0.14, -0.05); Q(a, b, 0.05, 0.14); }
+      if (th.lines === 'white' && idx % 3 === 0){ ctx.fillStyle = mix([240, 240, 238], f); Q(a, b, -0.06, 0.06); }
+      if (th.lines){ ctx.fillStyle = mix([236, 236, 232], f); Q(a, b, -RW + 0.12, -RW + 0.24); Q(a, b, RW - 0.24, RW - 0.12); }
+      if (idx*SEG < r.length && (idx + 1)*SEG > r.length - 0.01){ for (let j = 0; j < 8; j++){ ctx.fillStyle = (j & 1) ? '#222' : '#f4f4f4'; Q(a, b, -RW + j*RW/4, -RW + (j + 1)*RW/4); } }
+    }
+    // grass tufts
+    if (near < 55 && th.tuft){
+      ctx.lineCap = 'round';
+      for (let j = 0; j < 12; j++){
+        const sd = (j & 1) ? 1 : -1; if (sd > 0 && th.sea) continue;
+        const lat = sd*(RW + 1 + hsh(idx*41 + j)*9), q = proj(a, b, a.d + (b.d - a.d)*hsh(idx*43 + j), lat); if (!q) continue;
+        const bl = 0.25 + hsh(idx*47 + j)*0.25, lw = Math.max(1, 0.028*q.s);
+        ctx.lineWidth = lw;
+        for (let m = 0; m < 5; m++){ ctx.strokeStyle = mix(th.tuft.map(c => c*(0.75 + m*0.12)), f);
+          const ox = (m - 2)*0.05*q.s, tx = (m - 2)*0.09*q.s + Math.sin(t/700 + j)*0.02*q.s;
+          ctx.beginPath(); ctx.moveTo(q.X + ox, q.Y); ctx.quadraticCurveTo(q.X + ox + tx*0.3, q.Y - bl*0.6*q.s, q.X + ox + tx, q.Y - bl*q.s*(0.7 + m%3*0.15)); ctx.stroke(); }
+      }
+    }
+    // objects in this segment
+    const items = [];
+    for (const sd of [-1, 1]){
+      const kk = idx*2 + (sd > 0 ? 1 : 0);
+      if (hsh(kk*3 + 11) > th.density) continue;
+      const type = pick(th.sprites, hsh(kk*5 + 7));
+      let lat = RW + 1.6 + hsh(kk*7 + 3)*th.spread;
+      if (type === 'house') lat = 20 + hsh(kk)*25;
+      if (type === 'lamp' || type === 'bench') lat = RW + 0.55;
+      if (sd > 0 && th.sea){ if (type !== 'palm' && type !== 'rock') continue; lat = Math.min(lat, RW + th.beach - 0.5); }
+      items.push({type, lat:sd*lat, d:(idx + hsh(kk*9 + 1))*SEG, v:hsh(kk*13 + 5)});
+    }
+    const km = Math.ceil((idx*SEG + 0.01)/1000)*1000;
+    if (km < (idx + 1)*SEG && km > 0 && km < r.length) items.push({type:'sign', lat:-(RW + 1.3), d:km, txt:km/1000 + ' km'});
+    if (idx === 0) items.push({type:'arch', lat:0, d:0.01, txt:'START', col:[44, 123, 229]});
+    if (idx*SEG <= r.length && (idx + 1)*SEG > r.length) items.push({type:'arch', lat:0, d:r.length, txt:'FINISH', col:[229, 72, 77]});
+    for (const ru of runners) if (ru.d >= a.d && ru.d < b.d && ru.d > camD + 1.2) items.push({type:'runner', lat:ru.lat, d:ru.d, ru});
+    items.sort((p, q) => q.d - p.d);
+    for (const it of items){
+      if (it.d < a.d - 0.01) continue;
+      const q = proj(a, b, it.d, it.lat); if (!q || q.X < -q.s*12 || q.X > W + q.s*12) continue;
+      const fz = 1 - Math.exp(-q.z/FOGD);
+      if (it.type === 'runner') drawRunner(ctx, q.X, q.Y, q.s, it.ru, fz);
+      else drawObject(ctx, it, q.X, q.Y, q.s, fz);
+    }
+  }
+  // warm sun bloom + vignette for a camera feel
+  ctx.globalCompositeOperation = 'lighter';
+  gr = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunR*0.7);
+  gr.addColorStop(0, 'rgba(255,220,170,.10)'); gr.addColorStop(1, 'rgba(255,220,170,0)');
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
+  gr = ctx.createRadialGradient(W/2, H*0.5, Math.min(W, H)*0.45, W/2, H*0.5, Math.max(W, H)*0.8);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.32)');
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+}
+
+function drawObject(ctx, it, X, Y, s, f){
+  const v = it.v || 0;
+  if (SPRDEF[it.type]){
+    const def = SPRDEF[it.type], k = 0.8 + v*0.55, wP = def.ww*k*s, hP = def.wh*k*s;
+    if (hP < 1.5) return;
+    if (it.type !== 'rock' && it.type !== 'bush'){
+      ctx.fillStyle = `rgba(20,30,10,${0.12*(1 - f)})`; ctx.beginPath(); ctx.ellipse(X - wP*0.1, Y + 0.05*s, wP*0.3, Math.max(1, wP*0.07), 0, 0, TAU); ctx.fill(); }
+    ctx.drawImage(getSprite(it.type, Math.floor(hsh(Math.round(it.d*7) + (it.lat > 0 ? 1 : 0))*def.n), f), X - wP/2, Y - hP + hP*0.03, wP, hP);
+    return;
+  }
+  if (s < 0.25) return;
+  switch (it.type){
+    case 'house': { const w = 8*s, h = 4*s, d = 3.2*s, wall = v > 0.5 ? [238, 232, 220] : [226, 214, 190], roof = v > 0.3 ? [160, 64, 50] : [86, 92, 106];
+      const side = it.lat < 0 ? 1 : -1;
+      ctx.fillStyle = mix(wall.map(c => c*0.78), f); ctx.beginPath(); ctx.moveTo(X + side*w/2, Y); ctx.lineTo(X + side*(w/2 + d), Y - d*0.35); ctx.lineTo(X + side*(w/2 + d), Y - h - d*0.35); ctx.lineTo(X + side*w/2, Y - h); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = mix(wall, f); ctx.fillRect(X - w/2, Y - h, w, h);
+      ctx.fillStyle = mix(roof.map(c => c*0.8), f); ctx.beginPath(); ctx.moveTo(X, Y - h - 2.6*s); ctx.lineTo(X + side*d, Y - h - 2.6*s - d*0.35); ctx.lineTo(X + side*(w*0.58 + d), Y - h - d*0.35); ctx.lineTo(X + side*w*0.58, Y - h); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = mix(roof, f); ctx.beginPath(); ctx.moveTo(X - w*0.58, Y - h); ctx.lineTo(X + w*0.58, Y - h); ctx.lineTo(X, Y - h - 2.6*s); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = mix([96, 70, 52], f); ctx.fillRect(X - 0.5*s, Y - 2.1*s, 1*s, 2.1*s);
+      ctx.fillStyle = mix([110, 148, 176], f); ctx.fillRect(X - 3*s, Y - 3*s, 1.4*s, 1.1*s); ctx.fillRect(X + 1.6*s, Y - 3*s, 1.4*s, 1.1*s); break; }
+    case 'lamp': { ctx.fillStyle = mix([46, 50, 56], f); ctx.fillRect(X - 0.07*s, Y - 4.4*s, 0.14*s, 4.4*s);
+      ctx.fillRect(X - 0.07*s, Y - 4.4*s, (it.lat < 0 ? 0.8 : -0.8)*s, 0.12*s); ctx.fillStyle = mix([255, 240, 200], f);
+      ctx.fillRect(X + (it.lat < 0 ? 0.45 : -0.85)*s, Y - 4.35*s, 0.4*s, 0.2*s); break; }
+    case 'bench': { ctx.fillStyle = mix([120, 84, 52], f); ctx.fillRect(X - 0.9*s, Y - 0.5*s, 1.8*s, 0.1*s); ctx.fillRect(X - 0.9*s, Y - 0.95*s, 1.8*s, 0.1*s);
+      ctx.fillStyle = mix([50, 50, 55], f); ctx.fillRect(X - 0.8*s, Y - 0.5*s, 0.08*s, 0.5*s); ctx.fillRect(X + 0.72*s, Y - 0.5*s, 0.08*s, 0.5*s); break; }
+    case 'sign': { ctx.fillStyle = mix([90, 90, 95], f); ctx.fillRect(X - 0.06*s, Y - 2.2*s, 0.12*s, 2.2*s);
+      ctx.fillStyle = mix([28, 110, 70], f); ctx.fillRect(X - 0.85*s, Y - 2.65*s, 1.7*s, 0.8*s);
+      ctx.fillStyle = mix([245, 245, 245], f); ctx.fillRect(X - 0.78*s, Y - 2.58*s, 1.56*s, 0.04*s + 1);
+      if (s > 6){ ctx.font = `800 ${Math.round(0.42*s)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillText(it.txt, X, Y - 2.1*s); }
+      break; }
+    case 'arch': { const half = 3.6*s, h = 4.6*s;
+      ctx.fillStyle = mix([45, 45, 50], f); ctx.fillRect(X - half - 0.15*s, Y - h, 0.3*s, h); ctx.fillRect(X + half - 0.15*s, Y - h, 0.3*s, h);
+      ctx.fillStyle = mix(it.col, f); ctx.fillRect(X - half - 0.3*s, Y - h - 0.4*s, half*2 + 0.6*s, 1.1*s);
+      if (s > 3){ ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(0.75*s)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillText(it.txt, X, Y - h + 0.42*s); }
+      break; }
+  }
+}
+
+/* ===================== runner (seen from behind) ===================== */
+function limb(ctx, p1, p2, r1, r2){
+  const dx = p2[0] - p1[0], dy = p2[1] - p1[1], L = Math.hypot(dx, dy) || 1, nx = -dy/L, ny = dx/L;
+  ctx.beginPath(); ctx.moveTo(p1[0] + nx*r1, p1[1] + ny*r1); ctx.lineTo(p2[0] + nx*r2, p2[1] + ny*r2);
+  ctx.lineTo(p2[0] - nx*r2, p2[1] - ny*r2); ctx.lineTo(p1[0] - nx*r1, p1[1] - ny*r1); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(p1[0], p1[1], r1, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(p2[0], p2[1], r2, 0, TAU); ctx.fill();
+}
+function drawRunner(ctx, X, Y, s, ru, f){
+  if (s < 1.5) return;
+  const ph = ru.ph, shirt = ru.rgb;
+  ctx.save(); ctx.globalAlpha = ru.alpha;
+  const skin = [208, 156, 120], hair = [56, 38, 28], shorts = [30, 34, 48], shoe = [238, 238, 240], sole = [255, 120, 50], sock = [244, 244, 244];
+  const C = c => mix(c, f), D = (c, k) => mix(c.map(v => v*k), f);
+  const bob = 0.04*Math.abs(Math.cos(ph)), sway = 0.022*Math.sin(ph);
+  const p = (xm, ym) => [X + (xm + sway)*s, Y - (ym + bob)*s];
+  ctx.fillStyle = `rgba(0,0,0,${0.3*(1 - f)})`; ctx.beginPath(); ctx.ellipse(X - 0.14*s, Y + 0.03*s, 0.4*s, 0.085*s, -0.05, 0, TAU); ctx.fill();
+  // legs (stance leg first, kicking leg nearer the camera)
+  const legs = [-1, 1].map(sd => ({sd, lift:Math.max(0, Math.sin(ph + (sd > 0 ? 0 : Math.PI)))})).sort((a, b) => a.lift - b.lift);
+  for (const {sd, lift} of legs){
+    const hip = p(sd*0.085, 0.92), knee = p(sd*(0.1 + lift*0.01), 0.5 + lift*0.13), ank = p(sd*(0.094 + lift*0.015), 0.09 + lift*0.42);
+    ctx.fillStyle = C(skin); limb(ctx, hip, knee, 0.072*s, 0.05*s); limb(ctx, knee, ank, 0.05*s, 0.03*s);
+    ctx.fillStyle = `rgba(60,30,20,${0.18*(1 - f)})`; limb(ctx, [knee[0] + sd*0.018*s, knee[1]], [ank[0] + sd*0.012*s, ank[1]], 0.025*s, 0.014*s);
+    ctx.fillStyle = C(sock); ctx.beginPath(); ctx.arc(ank[0], ank[1] - 0.01*s, 0.034*s, 0, TAU); ctx.fill();
+    const sh = [ank[0], ank[1] + 0.035*s];
+    ctx.fillStyle = C(shoe); ctx.beginPath(); ctx.ellipse(sh[0], sh[1], 0.056*s, (0.04 + lift*0.02)*s, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = C(sole);
+    if (lift > 0.15){ ctx.beginPath(); ctx.ellipse(sh[0], sh[1] + 0.01*s, 0.048*s, 0.032*s*lift + 0.01*s, 0, 0, TAU); ctx.fill(); }
+    else ctx.fillRect(sh[0] - 0.05*s, sh[1] + 0.022*s, 0.1*s, 0.016*s);
+  }
+  // shorts
+  ctx.fillStyle = C(shorts); ctx.beginPath();
+  for (const [xm, ym] of [[-0.17, 1.0], [0.17, 1.0], [0.195, 0.75], [0.025, 0.77], [0, 0.82], [-0.025, 0.77], [-0.195, 0.75]]){ const q = p(xm, ym); ctx.lineTo(q[0], q[1]); }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = `rgba(0,0,0,${0.25*(1 - f)})`; ctx.beginPath();
+  for (const [xm, ym] of [[-0.17, 1.0], [-0.05, 1.0], [-0.08, 0.76], [-0.195, 0.75]]){ const q = p(xm, ym); ctx.lineTo(q[0], q[1]); } ctx.closePath(); ctx.fill();
+  // arms: forward-swinging arm is hidden behind the torso
+  const arms = [-1, 1].map(sd => ({sd, ab:Math.sin(ph + (sd > 0 ? Math.PI : 0))}));
+  const drawArm = ({sd, ab}) => {
+    const sh = p(sd*0.195, 1.4), el = p(sd*(0.25 + 0.035*ab), 1.15 + 0.1*ab), hd = p(sd*(0.18 - 0.02*ab), 1.07 + 0.14*ab + (ab < 0 ? 0.05 : 0));
+    ctx.fillStyle = C(skin); limb(ctx, sh, el, 0.045*s, 0.036*s); limb(ctx, el, hd, 0.034*s, 0.03*s);
+    ctx.fillStyle = D(shirt, 0.92); limb(ctx, sh, [sh[0] + (el[0] - sh[0])*0.4, sh[1] + (el[1] - sh[1])*0.4], 0.056*s, 0.05*s);
+  };
+  for (const a of arms) if (a.ab < 0) drawArm(a);
+  // torso with side lighting
+  const tl = p(-0.22, 1.0), tr = p(0.22, 1.0);
+  const tg = ctx.createLinearGradient(tl[0], 0, tr[0], 0);
+  tg.addColorStop(0, D(shirt, 0.7)); tg.addColorStop(0.55, D(shirt, 1.0)); tg.addColorStop(1, D(shirt, 1.12));
+  ctx.fillStyle = tg; ctx.beginPath();
+  let q = p(-0.172, 0.97); ctx.moveTo(q[0], q[1]);
+  q = p(-0.205, 1.25); let c1 = p(-0.19, 1.1); ctx.quadraticCurveTo(c1[0], c1[1], q[0], q[1]);
+  q = p(-0.15, 1.48); c1 = p(-0.225, 1.45); ctx.quadraticCurveTo(c1[0], c1[1], q[0], q[1]);
+  q = p(0.15, 1.48); c1 = p(0, 1.52); ctx.quadraticCurveTo(c1[0], c1[1], q[0], q[1]);
+  q = p(0.205, 1.25); c1 = p(0.225, 1.45); ctx.quadraticCurveTo(c1[0], c1[1], q[0], q[1]);
+  q = p(0.172, 0.97); c1 = p(0.19, 1.1); ctx.quadraticCurveTo(c1[0], c1[1], q[0], q[1]);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = `rgba(0,0,0,${0.12*(1 - f)})`; ctx.lineWidth = Math.max(1, 0.012*s);
+  let s1 = p(0, 1.45), s2 = p(0.01, 1.02); ctx.beginPath(); ctx.moveTo(s1[0], s1[1]); ctx.quadraticCurveTo(s1[0] + 0.01*s, (s1[1] + s2[1])/2, s2[0], s2[1]); ctx.stroke();
+  for (const sd of [-1, 1]){ s1 = p(sd*0.08, 1.36); ctx.fillStyle = `rgba(255,255,255,${(sd > 0 ? 0.05 : 0.02)*(1 - f)})`; ctx.beginPath(); ctx.ellipse(s1[0], s1[1], 0.06*s, 0.08*s, 0, 0, TAU); ctx.fill(); }
+  for (const a of arms) if (a.ab >= 0) drawArm(a);
+  // neck & head (mostly hair from behind)
+  ctx.fillStyle = D(skin, 0.92); q = p(-0.045, 1.56); ctx.fillRect(q[0], q[1], 0.09*s, 0.1*s);
+  for (const sd of [-1, 1]){ q = p(sd*0.093, 1.62); ctx.fillStyle = D(skin, sd > 0 ? 1 : 0.85); ctx.beginPath(); ctx.ellipse(q[0], q[1], 0.018*s, 0.03*s, 0, 0, TAU); ctx.fill(); }
+  q = p(0, 1.64); const hg = ctx.createRadialGradient(q[0] + 0.03*s, q[1] - 0.05*s, 0, q[0], q[1], 0.13*s);
+  hg.addColorStop(0, D(hair, 1.6)); hg.addColorStop(1, C(hair));
+  ctx.fillStyle = hg; ctx.beginPath(); ctx.ellipse(q[0], q[1], 0.094*s, 0.112*s, 0, 0, TAU); ctx.fill();
+  if (ru.label && s > 9){
+    ctx.font = '600 12px system-ui,sans-serif'; const w = ctx.measureText(ru.label).width + 14, ly = Y - 1.95*s;
+    ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(10,15,22,.78)'; roundRect(ctx, X - w/2, ly - 16, w, 21, 10); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(ru.label, X, ly - 1);
+  }
+  ctx.restore();
+}
+
+let use3dShown = null;
+function renderScene(t, dt){
+  const tr = window.TR3, want3d = settings.quality !== '2d' && !(tr && tr.failed);
+  const use3d = want3d && tr && tr.ready;
+  if (use3d !== use3dShown){ use3dShown = use3d; $('#gl').style.display = use3d ? 'block' : 'none'; $('#vignette').style.display = use3d ? 'block' : 'none'; }
+  if (use3d){
+    try { tr.render(t, dt); }
+    catch (e) { console.error(e); log('3D view stopped: ' + e.message + '. Switched to the classic view.', 'bad'); settings.quality = '2d'; $('#sGfx').value = '2d'; }
+  } else drawScene(t);
+}
+
+function drawSpark(ctx, w, h, r, prog, opts = {}){
+  const rng = Math.max(10, r.max - r.min), top = opts.top || 4, bot = opts.bot || 4;
+  const xOf = d => d/r.length*w, yOf = e => h - bot - (e - r.min)/rng*(h - top - bot);
+  const path = () => { ctx.beginPath(); ctx.moveTo(0, h); for (let x = 0; x <= w; x += 2) ctx.lineTo(x, yOf(elevOf(r, x/w*r.length))); ctx.lineTo(w, h); ctx.closePath(); };
+  path(); ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.fill();
+  if (prog > 0){ ctx.save(); ctx.beginPath(); ctx.rect(0, 0, xOf(prog), h); ctx.clip(); path(); ctx.fillStyle = 'rgba(255,122,61,.55)'; ctx.fill(); ctx.restore(); }
+  ctx.beginPath(); for (let x = 0; x <= w; x += 2){ const y = yOf(elevOf(r, x/w*r.length)); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.strokeStyle = opts.stroke || 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+  return {xOf, yOf};
+}
+function elevOf(r, d){ d = clamp(d, 0, r.length); const i = d/r.step, i0 = Math.floor(i), i1 = Math.min(r.elev.length - 1, i0 + 1), f = i - i0; return r.elev[i0]*(1 - f) + r.elev[i1]*f; }
+function drawProfile(){
+  const ctx = px; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, PW, PH);
+  const r = S.route; if (!r) return;
+  const {xOf, yOf} = drawSpark(ctx, PW, PH, r, S.dist, {top:16, bot:4});
+  ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.textAlign = 'center';
+  const kmStep = r.length > 20000 ? 5000 : r.length > 8000 ? 2000 : 1000;
+  for (let m = kmStep; m < r.length; m += kmStep) ctx.fillText(m/1000 + 'k', xOf(m), 11);
+  const dot = (d, c, rad) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(xOf(Math.min(d, r.length)), yOf(elevOf(r, d)), rad, 0, Math.PI*2); ctx.fill(); };
+  if (S.phase !== 'setup'){ const gd = ghostDist(); if (gd != null) dot(gd, 'rgba(255,255,255,.8)', 4); for (const p of S.pacers) dot(p.dist, p.color, 4); }
+  ctx.strokeStyle = '#ff7a3d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(xOf(S.dist), 14); ctx.lineTo(xOf(S.dist), PH); ctx.stroke();
+  dot(S.dist, '#ff7a3d', 6);
+}
+
+/* ------------------------------------------------------------------ main loop */
+let lastT = performance.now(), tickAcc = 0;
+function frame(t){
+  const dt = Math.min(0.1, (t - lastT)/1000); lastT = t;
+  if (TM.mode === 'sim'){ const goal = S.phase === 'run' && S.target > -100 ? S.target : 0; SIM.incline += clamp(goal - SIM.incline, -0.6*dt, 0.6*dt); }
+  S.speed = curSpeed();
+  if (S.phase === 'run' && !S.paused && S.route){
+    if (S.speed > 0.3){
+      S.moving += dt; S.dist += S.speed/3.6*dt;
+      for (const p of S.pacers){ const v = pacerSpeed(p); p.dist = Math.min(S.route.length, p.dist + v*dt); p.ph += dt*(2.6 + v*3.6*0.05)*Math.PI; }
+      if (Math.floor(S.moving) > S.lastRec){ S.lastRec = Math.floor(S.moving); S.ghostRec.push([S.lastRec, Math.round(S.dist)]); }
+    }
+    const e = elevAt(S.dist); if (e > S.lastElev) S.elevGain += e - S.lastElev; S.lastElev = e;
+    if (S.dist >= S.route.length){ S.dist = S.route.length; finishRun(true); }
+  }
+  if (S.speed > 0.3) S.legPhase += dt*(2.6 + S.speed*0.05)*Math.PI;
+  tickAcc += dt; if (tickAcc >= 0.5){ tickAcc = 0; controlTick(); updateHUD(); }
+  renderScene(t, dt); drawProfile();
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------------ setup modal */
+function renderRoutes(){
+  const box = $('#routes'); box.innerHTML = '';
+  for (const r of ROUTES){
+    const b = document.createElement('button'); b.className = 'route'; b.dataset.id = r.id;
+    b.innerHTML = `<b>${r.name.replace(/</g, '&lt;')}</b><canvas></canvas><div class="meta">${(r.length/1000).toFixed(1)} km · ${Math.round(r.climb)} m climbing</div><div class="meta">${r.desc.replace(/</g, '&lt;')}</div>`;
+    b.onclick = () => selectRoute(r.id); box.appendChild(b);
+    requestAnimationFrame(() => { const c = b.querySelector('canvas'); const w = c.clientWidth, h = c.clientHeight; c.width = w*DPR; c.height = h*DPR;
+      const ctx = c.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawSpark(ctx, w, h, r, 0, {stroke:'#ff9a66'}); });
+  }
+  const g = document.createElement('button'); g.className = 'route gpx';
+  g.innerHTML = '<b style="color:var(--ink)">＋ Import GPX</b><div class="meta" style="text-align:center;margin-top:6px">Load any route from Strava, Garmin, Komoot or a race website</div>';
+  g.onclick = () => $('#gpxFile').click(); box.appendChild(g);
+  document.querySelectorAll('.route[data-id]').forEach(el => el.classList.toggle('sel', S.route && el.dataset.id === S.route.id));
+}
+$('#gpxFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const r = parseGPX(await f.text(), f.name);
+    const i = ROUTES.findIndex(x => x.id.startsWith('gpx:')); if (i >= 0) ROUTES.splice(i, 1); ROUTES.push(r);
+    try { localStorage.setItem('trailrun-gpx', JSON.stringify({id:r.id, name:r.name, desc:r.desc, elev:r.elev.map(v => Math.round(v*10)/10), curv:r.curv.map(v => Math.round(v*1e5)/1e5)})); } catch (err) {}
+    renderRoutes(); selectRoute(r.id); toast(`Loaded "${r.name}": ${(r.length/1000).toFixed(1)} km, ${Math.round(r.climb)} m of climbing.`);
+  } catch (err) { toast(err.message, 6000); }
+  e.target.value = '';
+};
+function bindSettings(){
+  const bind = (id, key, num) => { const el = $(id);
+    if (el.type === 'checkbox'){ el.checked = !!settings[key]; el.onchange = () => { settings[key] = el.checked; saveSettings(); onSettingsChanged(); }; }
+    else { el.value = settings[key]; el.oninput = () => { settings[key] = num ? (parseFloat(el.value) || 0) : el.value; saveSettings(); onSettingsChanged(); }; } };
+  bind('#sDiff', 'difficulty', true); bind('#sMax', 'maxInc', true); bind('#sMin', 'minInc', true); bind('#sStep', 'step', true);
+  bind('#sLook', 'lookahead', true); bind('#sAppStart', 'appStart'); bind('#sP1', 'pacer1'); bind('#sP1v', 'pace1');
+  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky');
+  onSettingsChanged();
+}
+function onSettingsChanged(){
+  $('#diffVal').textContent = settings.difficulty + '%';
+  if (settings.step < 0.1) settings.step = 0.1;
+  if (S.phase === 'setup') S.pacers = buildPacers();
+}
+function openSetup(){ const inRun = S.phase === 'run' || S.phase === 'countdown';
+  $('#setupCard').classList.toggle('inrun', inRun); $('#bGo').textContent = inRun ? 'Back to run' : 'Start run';
+  $('#setup').classList.remove('hidden'); if (!inRun) renderRoutes(); }
+function closeSetup(){ $('#setup').classList.add('hidden'); }
+
+/* ------------------------------------------------------------------ controls */
+function nudgeSpeed(d){
+  if (TM.mode === 'sim'){ SIM.speed = clamp(Math.round((SIM.speed + d)*10)/10, 0, 22); }
+  else if (TM.mode === 'ble'){ if (!TM.cp) return toast("This treadmill doesn't accept speed commands. Use the console.");
+    const r = TM.spdRange || {min:0.8, max:16}; setSpeed(clamp((TM.speed ?? 0) + d, r.min, r.max)); }
+  else toast('Connect a treadmill or turn on Manual mode first.');
+}
+function nudgeBias(d){ S.bias = clamp(Math.round((S.bias + d)*10)/10, -10, 10); forceIncline(); updateHUD(); }
+$('#pTm').onclick = () => connectTreadmill(false);
+$('#bScanAll').onclick = () => connectTreadmill(true);
+$('#pHr').onclick = connectHR;
+$('#pSim').onclick = () => toggleSim();
+$('#pLog').onclick = () => $('#log').classList.toggle('hidden');
+$('#pSet').onclick = openSetup;
+$('#bGo').onclick = () => { if (S.phase === 'run' || S.phase === 'countdown') closeSetup(); else startRun(); };
+$('#bStart').onclick = () => { if (S.phase === 'setup' || S.phase === 'done') startRun(); };
+$('#bPause').onclick = togglePause;
+$('#bEnd').onclick = () => finishRun(false);
+$('#bStop').onclick = () => { stopBelt(); if (S.phase === 'run' && !S.paused) togglePause(); };
+$('#sUp').onclick = () => nudgeSpeed(0.5); $('#sDn').onclick = () => nudgeSpeed(-0.5);
+$('#iUp').onclick = () => nudgeBias(0.5); $('#iDn').onclick = () => nudgeBias(-0.5);
+$('#bAgain').onclick = () => { $('#summary').classList.add('hidden'); startRun(); };
+$('#bOther').onclick = () => { $('#summary').classList.add('hidden'); resetRun(); openSetup(); };
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowUp'){ nudgeSpeed(0.5); e.preventDefault(); }
+  else if (e.key === 'ArrowDown'){ nudgeSpeed(-0.5); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') nudgeBias(0.5);
+  else if (e.key === 'ArrowLeft') nudgeBias(-0.5);
+  else if (e.key === ' '){ togglePause(); e.preventDefault(); }
+});
+document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.phase === 'run'){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {} } });
+
+/* ------------------------------------------------------------------ boot */
+resize();
+S.route = ROUTES.find(r => r.id === settings.routeId) || ROUTES[0];
+resetRun(); bindSettings(); renderRoutes();
+if (!navigator.bluetooth) $('#setupNote').textContent = "This browser doesn't support Web Bluetooth. Manual mode still works. For automatic incline, open this page in Chrome or Edge, or in Bluefy on iPhone.";
+log('TrailRun ready. Connect a treadmill that supports FTMS, or use Manual / demo mode.');
+if (settings.quality === '2d') $('#loading') && $('#loading').remove();
+// ---- installable app
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#pInstall').classList.remove('hidden'); });
+window.addEventListener('appinstalled', () => { $('#pInstall').classList.add('hidden'); toast('TrailRun is installed. Open it from your desktop or app list.'); });
+$('#pInstall').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#pInstall').classList.add('hidden'); };
+const toggleFull = () => { try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) {} };
+$('#pFull').onclick = toggleFull;
+window.addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && e.target.tagName !== 'INPUT') toggleFull(); });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(err => log('Offline support unavailable: ' + err.message));
+requestAnimationFrame(frame);
+</script>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
+<script type="module" src="world3d.js"></script>
+</body>
+</html>
