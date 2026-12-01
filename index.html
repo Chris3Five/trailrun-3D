@@ -155,6 +155,7 @@ body:not(.ride) .ride-only{display:none !important}
       <button class="btn" id="bPause" disabled>Pause</button>
       <button class="btn" id="bEnd" disabled>End run</button>
       <div class="group"><span class="lbl" id="lblSpeed">Speed</span><button class="btn" id="sDn">−</button><button class="btn" id="sUp">+</button></div>
+      <div class="group ride-only"><span class="lbl">Trainer</span><button class="btn" id="bMode" title="Switch between hill simulation and ERG (fixed power)">Hills</button></div>
       <div class="group"><span class="lbl" id="lblOff">Incline offset</span><button class="btn" id="iDn">−</button><button class="btn" id="iUp">+</button></div>
       <div class="spacer"></div>
       <button class="btn danger hidden" id="bStop" title="Sends a stop command to the belt">■ STOP BELT</button>
@@ -233,6 +234,7 @@ body:not(.ride) .ride-only{display:none !important}
     <p class="sub" id="sumSub"></p>
     <div class="stats" id="sumStats"></div>
     <div class="foot">
+      <button class="btn" id="bClose" style="margin-right:auto">✕ Close TrailRun</button>
       <button class="btn" id="bAgain">Run it again</button>
       <button class="btn primary" id="bOther">Choose a route</button>
     </div>
@@ -368,6 +370,7 @@ function elevAt(d){
 function gradeAt(d){ const w = settings.smooth / 2; return (elevAt(d + w) - elevAt(d - w)) / (2*w) * 100; }
 function curSpeed(){ if (isRide()) return S.v*3.6; return TM.mode === 'ble' ? (TM.speed ?? 0) : TM.mode === 'sim' ? SIM.speed : 0; }
 const isRide = () => settings.sport === 'ride';
+const act = () => isRide() ? 'ride' : 'run';
 const devWord = () => isRide() ? 'trainer' : 'treadmill';
 // ---- cycling physics: speed comes from your power, weight, the gradient, rolling resistance and air drag
 const BIKE = {kg:9, crr:0.004, cda:0.32, rho:1.2};
@@ -632,7 +635,7 @@ function selectRoute(id){
 function resetRun(){
   Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
   S.pacers = buildPacers(); S.ghost = null; SIM.incline = 0;
-  $('#bStart').disabled = false; $('#bStart').textContent = 'Start run'; $('#bPause').disabled = true; $('#bEnd').disabled = true;
+  $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act(); $('#bPause').disabled = true; $('#bEnd').disabled = true;
 }
 let wakeLock = null;
 async function startRun(){
@@ -671,7 +674,7 @@ function finishRun(completed){
     ['Avg HR', S.hrN ? Math.round(S.hrSum/S.hrN) : '--', 'bpm']];
   $('#sumStats').innerHTML = tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`).join('');
   $('#summary').classList.remove('hidden');
-  $('#bPause').disabled = true; $('#bEnd').disabled = true; $('#bStart').disabled = false; $('#bStart').textContent = 'Start run';
+  $('#bPause').disabled = true; $('#bEnd').disabled = true; $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act();
 }
 
 /* ------------------------------------------------------------------ HUD */
@@ -693,7 +696,7 @@ function updateHUD(){
   const g = S.grade; const ge = $('#vGrade'); ge.innerHTML = (g >= 0 ? '' : '−') + Math.abs(g).toFixed(1) + '<small>%</small>';
   ge.style.color = g > 6 ? '#ff6b6b' : g > 3 ? '#ff9f43' : g > 0.8 ? '#ffd166' : g < -0.8 ? '#6ec6ff' : '#9be7c4';
   if (isRide()){
-    const erg = settings.rideMode === 'erg';
+    const erg = settings.rideMode === 'erg'; $('#bMode').textContent = erg ? 'ERG ' + settings.ergW + ' W' : 'Hills';
     $('#vIncl').textContent = TM.mode === 'ble' && TM.cp && TM.kind === 'bike' ? (erg ? settings.ergW + ' W' : (typeof TM.lastSent === 'number' ? TM.lastSent.toFixed(1) + '%' : '--')) : '--';
     $('#vTarget').textContent = erg ? 'ERG ' + settings.ergW + ' W' : (S.target < -100 ? '--' : S.target.toFixed(1) + '%');
   } else {
@@ -1257,7 +1260,7 @@ function onSettingsChanged(){
   if (S.phase === 'setup') S.pacers = buildPacers();
 }
 function openSetup(){ const inRun = S.phase === 'run' || S.phase === 'countdown';
-  $('#setupCard').classList.toggle('inrun', inRun); $('#bGo').textContent = inRun ? 'Back to run' : 'Start run';
+  $('#setupCard').classList.toggle('inrun', inRun); $('#bGo').textContent = inRun ? 'Back to ' + act() : 'Start ' + act();
   $('#setup').classList.remove('hidden'); if (!inRun) renderRoutes(); }
 function closeSetup(){ $('#setup').classList.add('hidden'); }
 
@@ -1299,8 +1302,11 @@ async function endSession(){
   if (HRM.dev){ try { HRM.dev.gatt.disconnect(); } catch (e) {} HRM.dev = null; HRM.hr = null; }
   try { wakeLock && wakeLock.release(); } catch (e) {}
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  if (!active){ resetRun(); openSetup(); }
-  log('Session ended: everything disconnected.'); toast('Session ended. Everything is disconnected. You can close TrailRun now.', 6000);
+  if (!active && $('#summary').classList.contains('hidden')){ resetRun(); closeSetup();
+    $('#sumTitle').textContent = 'Session ended'; $('#sumSub').textContent = ''; $('#sumStats').innerHTML = '';
+    $('#summary').classList.remove('hidden'); }
+  $('#sumSub').textContent = ($('#sumSub').textContent ? $('#sumSub').textContent + ' · ' : '') + 'Everything is disconnected.';
+  log('Session ended: everything disconnected.');
 }
 function applySport(){
   const ride = isRide();
@@ -1309,7 +1315,9 @@ function applySport(){
   $('#kPace').textContent = ride ? 'Power' : 'Pace'; $('#kLeft').textContent = ride ? 'Cadence' : 'To go'; $('#kAlt').textContent = ride ? 'Watts per kg' : 'Altitude';
   $('#kIn1').textContent = ride ? 'Sent to trainer' : 'Treadmill now'; $('#kIn2').textContent = ride ? 'Target' : 'Target';
   $('#lblSpeed').textContent = ride ? 'Power' : 'Speed'; $('#lblOff').textContent = ride ? 'Gradient offset' : 'Incline offset';
-  $('#ghostWord').textContent = ride ? 'ride' : 'run'; $('#hDiff').textContent = ride ? 'Trainer & difficulty' : 'Treadmill & difficulty';
+  $('#ghostWord').textContent = act(); $('#bEnd').textContent = 'End ' + act(); $('#bAgain').textContent = ride ? 'Ride it again' : 'Run it again';
+  if (!$('#setupCard').classList.contains('inrun')) $('#bGo').textContent = 'Start ' + act();
+  $('#pSim').querySelector('span:last-child').textContent = ride ? 'Demo' : 'Manual / demo'; $('#hDiff').textContent = ride ? 'Trainer & difficulty' : 'Treadmill & difficulty';
   $('#routeSub').textContent = ride ? 'Your smart trainer gets harder on the climbs and easier on the descents. Your speed comes from your power, like outdoors.'
                                     : "Your treadmill's incline follows the hills. You control the speed on the console or with the + / − buttons.";
   $('#pSim').title = ride ? 'No trainer? Try the app with a simulated power' : "No Bluetooth? Match the app's speed to your treadmill by hand";
@@ -1322,6 +1330,16 @@ $('#bScanAll').onclick = () => connectTreadmill(true);
 $('#pHr').onclick = connectHR;
 $('#pSim').onclick = () => toggleSim();
 $('#pEnd').onclick = endSession;
+$('#bMode').onclick = () => { settings.rideMode = settings.rideMode === 'erg' ? 'sim' : 'erg'; saveSettings(); $('#sRideMode').value = settings.rideMode;
+  TM.lastSent = null; forceIncline(); updateHUD();
+  toast(settings.rideMode === 'erg' ? `ERG on: the trainer holds ${settings.ergW} W. Use Power + / − to change it.` : 'Hills on: the resistance follows the road.', 4000); };
+// Close the app. Browsers only let a page close itself when it runs as an installed app (or was opened by a script).
+function closeApp(){
+  if (TM.mode === 'ble' || HRM.dev) return toast('Press ⏏ End session first, so everything disconnects safely.', 5000);
+  window.close();
+  setTimeout(() => toast("Your browser won't let a web page close its own tab. Close it with the ✕ on the tab. The installed app closes with this button.", 7000), 400);
+}
+$('#bClose').onclick = closeApp;
 document.querySelectorAll('.sbtn').forEach(b => b.onclick = () => { if (S.phase === 'run' || S.phase === 'countdown') return toast('End the current session before switching.');
   settings.sport = b.dataset.s; saveSettings(); applySport(); });
 $('#pLog').onclick = () => $('#log').classList.toggle('hidden');
