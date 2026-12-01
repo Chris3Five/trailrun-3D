@@ -257,14 +257,14 @@ function buildPath(r){
 function pathAt(d){ const P = W3.path; const f = clamp(d/SP + P.npre, 0, P.n - 1.001), i = Math.floor(f), u = f - i;
   return {x:P.X[i] + (P.X[i+1] - P.X[i])*u, y:P.Y[i] + (P.Y[i+1] - P.Y[i])*u, z:P.Z[i] + (P.Z[i+1] - P.Z[i])*u, h:P.H[i] + (P.H[i+1] - P.H[i])*u}; }
 function pathPos(d, lat){ const p = pathAt(d); return {x:p.x - Math.cos(p.h)*lat, y:p.y, z:p.z + Math.sin(p.h)*lat, h:p.h}; }
-const NR = {best:0, k:-1, u:0, x:0, z:0};
-function nrVisit(L){ const P = W3.path, X = P.X, Z = P.Z;
+const NR = {best:0, k:-1, u:0, x:0, z:0, lists:[]};
+function nrVisit(L){ const P = W3.path, X = P.X, Z = P.Z; NR.lists.push(L);
   for (let m = 0; m < L.length; m++){ const k = L[m], ax = X[k], az = Z[k], dx = X[k+1] - ax, dz = Z[k+1] - az, ll = dx*dx + dz*dz || 1;
     let u = ((NR.x - ax)*dx + (NR.z - az)*dz)/ll; u = u < 0 ? 0 : u > 1 ? 1 : u;
     const ex = ax + dx*u - NR.x, ez = az + dz*u - NR.z, d2 = ex*ex + ez*ez; if (d2 < NR.best){ NR.best = d2; NR.k = k; NR.u = u; } } }
 function nearestRoad(x, z){
   const P = W3.path, cells = P.cells, cx = Math.floor(x/CELL), cz = Math.floor(z/CELL);
-  NR.best = 1e18; NR.k = -1; NR.x = x; NR.z = z;
+  NR.best = 1e18; NR.k = -1; NR.x = x; NR.z = z; NR.lists.length = 0;
   for (let ring = 0; ring <= 6; ring++){
     if (ring === 0){ const L = cells.get(cx*CK + cz); if (L) nrVisit(L); }
     else { for (let i = -ring; i <= ring; i++){ let L = cells.get((cx + i)*CK + cz - ring); if (L) nrVisit(L); L = cells.get((cx + i)*CK + cz + ring); if (L) nrVisit(L); }
@@ -273,7 +273,15 @@ function nearestRoad(x, z){
   }
   if (NR.k < 0) return null;
   const k = NR.k, u = NR.u, h = P.H[k] + (P.H[k+1] - P.H[k])*u, px = P.X[k] + (P.X[k+1] - P.X[k])*u, pz = P.Z[k] + (P.Z[k+1] - P.Z[k])*u;
-  return {dist:Math.sqrt(NR.best), side:((x - px)*(-Math.cos(h)) + (z - pz)*Math.sin(h)) >= 0 ? 1 : -1, y:P.Y[k] + (P.Y[k+1] - P.Y[k])*u, d:(k - P.npre + u)*SP, h};
+  const dist = Math.sqrt(NR.best); let y = P.Y[k] + (P.Y[k+1] - P.Y[k])*u;
+  // where a looping route passes near another part of itself, blend the two road heights so the ground slopes between them
+  let b2 = 1e18, y2 = 0;
+  for (const L of NR.lists) for (let m = 0; m < L.length; m++){ const j = L[m]; if (Math.abs(j - k) < 150) continue;
+    const ax = P.X[j], az = P.Z[j], dx = P.X[j+1] - ax, dz = P.Z[j+1] - az, ll = dx*dx + dz*dz || 1;
+    let w = ((x - ax)*dx + (z - az)*dz)/ll; w = w < 0 ? 0 : w > 1 ? 1 : w;
+    const ex = ax + dx*w - x, ez = az + dz*w - z, d2 = ex*ex + ez*ez; if (d2 < b2){ b2 = d2; y2 = P.Y[j] + (P.Y[j+1] - P.Y[j])*w; } }
+  if (b2 < 250*250){ const w1 = 1/Math.pow(Math.max(dist, 0.5), 3), w2 = 1/Math.pow(Math.sqrt(b2), 3); y = (y*w1 + y2*w2)/(w1 + w2); }
+  return {dist, side:((x - px)*(-Math.cos(h)) + (z - pz)*Math.sin(h)) >= 0 ? 1 : -1, y, d:(k - P.npre + u)*SP, h};
 }
 function tileNearRoad(tx, tz){
   const m = 200, a0 = Math.floor((tx*TILE - m)/CELL), a1 = Math.floor((tx*TILE + TILE + m)/CELL), b0 = Math.floor((tz*TILE - m)/CELL), b1 = Math.floor((tz*TILE + TILE + m)/CELL);
@@ -509,6 +517,42 @@ function setupComposer(Q){
   W3.composer = comp; W3.compSize = null;
 }
 
+/* ---------------- handlebars (ride view) ---------------- */
+// Road drop bars seen from the saddle: tops, forward bend to the hoods, drops curving back, brake levers and stem.
+function makeHandlebars(){
+  const g = new THREE.Group();
+  const tape = new THREE.MeshStandardMaterial({color:0x1a1b1e, roughness:0.78, metalness:0});
+  const alu = new THREE.MeshStandardMaterial({color:0x2b2d31, roughness:0.35, metalness:0.8});
+  const hood = new THREE.MeshStandardMaterial({color:0x111214, roughness:0.62, metalness:0});
+  const lever = new THREE.MeshStandardMaterial({color:0x3a3d42, roughness:0.35, metalness:0.85});
+  const accent = new THREE.MeshStandardMaterial({color:0xff7a3d, roughness:0.4, metalness:0.2});
+  const half = sx => new THREE.CatmullRomCurve3([
+    [0.04, 0, 0], [0.12, 0, 0], [0.17, 0.004, -0.004], [0.205, 0.005, -0.035], [0.215, 0.0, -0.085], [0.214, -0.04, -0.11],
+    [0.212, -0.095, -0.1], [0.21, -0.13, -0.06], [0.208, -0.142, 0.0], [0.206, -0.143, 0.06]
+  ].map(p => new THREE.Vector3(p[0]*sx, p[1], p[2])), false, 'catmullrom', 0.4);
+  for (const sx of [-1, 1]){
+    const bar = new THREE.Mesh(new THREE.TubeGeometry(half(sx), 90, 0.0125, 14, false), tape); g.add(bar);
+    const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.0128, 0.0128, 0.006, 14), accent); plug.rotation.x = Math.PI/2; plug.position.set(0.206*sx, -0.143, 0.063); g.add(plug);
+    // brake/shift hood: a rounded body sitting on the front of the bend, pointing forward
+    const h = new THREE.Mesh(new THREE.CapsuleGeometry(0.019, 0.07, 6, 14), hood);
+    h.rotation.x = -Math.PI/2 + 0.25; h.position.set(0.214*sx, 0.012, -0.12); h.scale.set(0.9, 1, 1.15); g.add(h);
+    const horn = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 10), hood); horn.position.set(0.214*sx, 0.03, -0.165); horn.scale.set(0.9, 1.1, 1); g.add(horn);
+    const lv = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.12, 0.022), lever); lv.position.set(0.213*sx, -0.04, -0.168); lv.rotation.x = 0.28; g.add(lv);
+  }
+  const tops = new THREE.Mesh(new THREE.CylinderGeometry(0.0159, 0.0159, 0.09, 18), alu); tops.rotation.z = Math.PI/2; g.add(tops);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.042, 0.012), alu); plate.position.set(0, 0, -0.02); g.add(plate);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]){ const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.004, 8), lever); b.rotation.x = Math.PI/2; b.position.set(sx*0.016, sy*0.012, -0.027); g.add(b); }
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.034, 0.11), alu); stem.position.set(0, -0.008, 0.06); stem.rotation.x = -0.1; g.add(stem);
+  const steer = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.02, 0.05, 20), alu); steer.position.set(0, -0.025, 0.118); g.add(steer);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.006, 20), accent); cap.position.set(0, 0.002, 0.118); g.add(cap);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.12, 20), new THREE.MeshStandardMaterial({color:0xd94f1a, roughness:0.3, metalness:0.5}));
+  head.position.set(0, -0.11, 0.125); g.add(head);
+  g.traverse(o => { if (o.isMesh){ o.castShadow = false; o.receiveShadow = false; o.material.fog = false; } });
+  // place in front of the rider's eyes (camera space looks down -z)
+  g.position.set(0, -0.215, -0.5); g.rotation.x = 0.1;
+  return g;
+}
+
 /* ---------------- init ---------------- */
 async function init(){
   try {
@@ -528,6 +572,7 @@ async function init(){
     makeMaterials(); markShared();
     // pacer beacons
     W3.beaconGeo = new THREE.ConeGeometry(0.28, 0.5, 4).rotateX(Math.PI);
+    W3.bars = makeHandlebars(); W3.camera.add(W3.bars); W3.scene.add(W3.camera);
     W3.ready = true;
     const el = document.getElementById('loading'); if (el) el.remove();
     log('3D world ready (Three.js r' + THREE.REVISION + ').');
@@ -547,16 +592,22 @@ function render(t, dt){
   if (W3.compSize !== `${w}x${h}x${dpr}`){ R.setPixelRatio(dpr); R.setSize(w, h, false); W3.composer.setPixelRatio(dpr); W3.composer.setSize(w, h);
     W3.camera.aspect = w/h; W3.camera.updateProjectionMatrix(); W3.compSize = `${w}x${h}x${dpr}`; }
   // camera: the runner's eyes
-  const th = W3.th, RW = th.roadW, lane = th.road === 'gravel' ? 0 : RW*0.45;
-  const rp = pathPos(S.dist, lane), ahead = pathAt(S.dist + 6);
-  W3.camH = W3.camH == null ? ahead.h : W3.camH + angDiff(ahead.h, W3.camH)*(1 - Math.exp(-dt*2.5));
-  const moving = S.speed > 0.3, bob = moving ? Math.abs(Math.sin(S.legPhase))*0.045 : 0, sway = moving ? Math.sin(S.legPhase)*0.022 : 0;
-  const cam = W3.camera;
-  cam.position.set(rp.x - Math.cos(rp.h)*sway, rp.y + 1.68 + bob, rp.z + Math.sin(rp.h)*sway);
-  const ap = pathPos(S.dist + 16, lane);
-  const look = new THREE.Vector3(ap.x, ap.y + 1.45, ap.z);
+  const th = W3.th, RW = th.roadW, ride = settings.sport === 'ride', lane = th.road === 'gravel' ? 0 : RW*(ride ? 0.55 : 0.45);
+  const rp = pathPos(S.dist, lane), ahead = pathAt(S.dist + (ride ? 10 : 6));
+  W3.camH = W3.camH == null ? ahead.h : W3.camH + angDiff(ahead.h, W3.camH)*(1 - Math.exp(-dt*(ride ? 3 : 2.5)));
+  const moving = S.speed > 0.3, cam = W3.camera;
+  // runners bob with each stride; riders sit steady with a slight rock from the pedals
+  const bob = !moving ? 0 : ride ? Math.abs(Math.sin(S.legPhase))*0.006 : Math.abs(Math.sin(S.legPhase))*0.045;
+  const sway = !moving ? 0 : ride ? Math.sin(S.legPhase)*0.012 : Math.sin(S.legPhase)*0.022;
+  const eye = ride ? 1.42 : 1.68;
+  cam.position.set(rp.x - Math.cos(rp.h)*sway, rp.y + eye + bob, rp.z + Math.sin(rp.h)*sway);
+  const ap = pathPos(S.dist + (ride ? 24 : 16), lane);
+  const look = new THREE.Vector3(ap.x, ap.y + (ride ? 1.15 : 1.45), ap.z);
+  W3.bars.visible = ride;
+  if (ride){ const lean = clamp(angDiff(ahead.h, W3.camH)*1.6, -0.12, 0.12);
+    W3.bars.rotation.z = Math.sin(S.legPhase)*0.014 - lean*0.4; W3.bars.rotation.y = lean*0.5; }
   // blend the look target with the smoothed heading so bends feel natural
-  const lh = new THREE.Vector3(cam.position.x + Math.sin(W3.camH)*16, ap.y + 1.45, cam.position.z + Math.cos(W3.camH)*16);
+  const lh = new THREE.Vector3(cam.position.x + Math.sin(W3.camH)*16, ap.y + (ride ? 1.15 : 1.45), cam.position.z + Math.cos(W3.camH)*16);
   look.lerp(lh, 0.5); cam.lookAt(look);
   const fw = [Math.sin(W3.camH), Math.cos(W3.camH)];
   // stream terrain tiles

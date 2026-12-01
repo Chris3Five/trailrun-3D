@@ -93,6 +93,11 @@ details p,details li{color:#c6d2dd;font-size:13px}
 .countdown{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:170px;font-weight:900;pointer-events:none;text-shadow:0 8px 40px rgba(0,0,0,.55);z-index:8}
 .toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#1d2935;border:1px solid var(--line);border-radius:12px;padding:10px 16px;max-width:min(560px,92vw);z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .hidden{display:none}
+.sport{display:flex;gap:8px;margin:0 0 16px}
+.sbtn{flex:1;padding:12px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-weight:700;font-size:15px}
+.sbtn.on{background:var(--acc);border-color:var(--acc);color:#1d0e04}
+body.ride .run-only{display:none !important}
+body:not(.ride) .ride-only{display:none !important}
 @media (max-width:820px){
  .tiles{grid-template-columns:repeat(2,1fr);right:14px}
  .tile .v{font-size:21px}
@@ -116,26 +121,27 @@ details p,details li{color:#c6d2dd;font-size:13px}
     <button class="pill" id="pSim" title="No Bluetooth? Match the app's speed to your treadmill by hand"><span class="dot"></span><span>Manual / demo</span></button>
     <button class="pill hidden" id="pInstall" title="Install TrailRun as an app on this device">⬇ Install app</button>
     <button class="pill" id="pFull" title="Full screen (F)">⛶</button>
+    <button class="pill" id="pEnd" title="Finish, reset and disconnect everything">⏏ End session</button>
     <button class="pill" id="pLog">Log</button>
     <button class="pill" id="pSet">⚙ Route &amp; settings</button>
   </div>
 
   <div class="tiles">
-    <div class="tile"><div class="k">Pace</div><div class="v" id="vPace">--:--<small>/km</small></div></div>
+    <div class="tile"><div class="k" id="kPace">Pace</div><div class="v" id="vPace">--:--<small>/km</small></div></div>
     <div class="tile"><div class="k">Speed</div><div class="v" id="vSpeed">0.0<small>km/h</small></div></div>
     <div class="tile"><div class="k">Distance</div><div class="v" id="vDist">0.00<small>/ 0.0 km</small></div></div>
     <div class="tile"><div class="k">Time</div><div class="v" id="vTime">0:00</div></div>
     <div class="tile"><div class="k">Climbed</div><div class="v" id="vElev">0<small>m</small></div></div>
     <div class="tile"><div class="k">Heart rate</div><div class="v" id="vHr">--<small>bpm</small></div></div>
-    <div class="tile"><div class="k">To go</div><div class="v" id="vLeft">--<small>km</small></div></div>
-    <div class="tile"><div class="k">Altitude</div><div class="v" id="vAlt">0<small>m</small></div></div>
+    <div class="tile"><div class="k" id="kLeft">To go</div><div class="v" id="vLeft">--<small>km</small></div></div>
+    <div class="tile"><div class="k" id="kAlt">Altitude</div><div class="v" id="vAlt">0<small>m</small></div></div>
   </div>
 
   <div class="incl" id="inclCard">
     <div class="k">Route gradient</div>
     <div class="gbig" id="vGrade">0.0<small>%</small></div>
-    <div class="row"><span class="k">Treadmill now</span><b id="vIncl">--</b></div>
-    <div class="row"><span class="k">Target</span><b id="vTarget">--</b></div>
+    <div class="row"><span class="k" id="kIn1">Treadmill now</span><b id="vIncl">--</b></div>
+    <div class="row"><span class="k" id="kIn2">Target</span><b id="vTarget">--</b></div>
     <div class="row"><span class="k">Your offset</span><b id="vBias">0.0%</b></div>
     <div class="hint hidden" id="manualHint"></div>
   </div>
@@ -148,8 +154,8 @@ details p,details li{color:#c6d2dd;font-size:13px}
       <button class="btn primary" id="bStart">Start run</button>
       <button class="btn" id="bPause" disabled>Pause</button>
       <button class="btn" id="bEnd" disabled>End run</button>
-      <div class="group"><span class="lbl">Speed</span><button class="btn" id="sDn">−</button><button class="btn" id="sUp">+</button></div>
-      <div class="group"><span class="lbl">Incline offset</span><button class="btn" id="iDn">−</button><button class="btn" id="iUp">+</button></div>
+      <div class="group"><span class="lbl" id="lblSpeed">Speed</span><button class="btn" id="sDn">−</button><button class="btn" id="sUp">+</button></div>
+      <div class="group"><span class="lbl" id="lblOff">Incline offset</span><button class="btn" id="iDn">−</button><button class="btn" id="iUp">+</button></div>
       <div class="spacer"></div>
       <button class="btn danger hidden" id="bStop" title="Sends a stop command to the belt">■ STOP BELT</button>
     </div>
@@ -165,33 +171,41 @@ details p,details li{color:#c6d2dd;font-size:13px}
 <div class="modal" id="setup">
   <div class="card" id="setupCard">
     <div class="routes-wrap">
+      <div class="sport"><button class="sbtn" data-s="run">🏃 Run · treadmill</button><button class="sbtn" data-s="ride">🚴 Ride · smart trainer</button></div>
       <h2>Choose a route</h2>
-      <p class="sub">Your treadmill's incline follows the hills. You control the speed on the console or with the + / − buttons.</p>
+      <p class="sub" id="routeSub">Your treadmill's incline follows the hills. You control the speed on the console or with the + / − buttons.</p>
       <div class="routes" id="routes"></div>
     </div>
 
-    <h3>Treadmill &amp; difficulty</h3>
+    <h3 id="hDiff">Treadmill &amp; difficulty</h3>
     <div class="settings">
       <label class="f">Hill difficulty: <span id="diffVal"></span>
         <input type="range" id="sDiff" min="0" max="150" step="5">
         <span>100% = the real gradient. 50% halves every hill.</span></label>
-      <label class="f">Maximum incline (%)<input type="number" id="sMax" min="0" max="40" step="0.5"></label>
-      <label class="f">Minimum incline (%)<input type="number" id="sMin" min="-10" max="10" step="0.5">
+      <label class="f run-only">Maximum incline (%)<input type="number" id="sMax" min="0" max="40" step="0.5"></label>
+      <label class="f run-only">Minimum incline (%)<input type="number" id="sMin" min="-10" max="10" step="0.5">
         <span>Use a negative value only if your treadmill can decline.</span></label>
-      <label class="f">Incline step (%)<input type="number" id="sStep" min="0.1" max="2" step="0.1"></label>
-      <label class="f">Look-ahead (seconds)<input type="number" id="sLook" min="0" max="15" step="1">
+      <label class="f run-only">Incline step (%)<input type="number" id="sStep" min="0.1" max="2" step="0.1"></label>
+      <label class="f run-only">Look-ahead (seconds)<input type="number" id="sLook" min="0" max="15" step="1">
         <span>Starts the incline motor early so it meets the hill on time.</span></label>
       <label class="f">Graphics<select id="sGfx"><option value="high">High: shadows, ambient occlusion, dense grass</option><option value="balanced">Balanced</option><option value="low">Low: for older laptops</option><option value="2d">Classic 2D view</option></select>
         <span>Lower this if the picture stutters.</span></label>
       <label class="f">Sky<select id="sSky"><option value="day">Clear day</option><option value="golden">Hazy golden hour</option></select></label>
-      <label class="f check"><input type="checkbox" id="sAppStart"> Start the belt from the app (otherwise start it on the console)</label>
+      <label class="f ride-only">Your weight (kg)<input type="number" id="sKg" min="30" max="180" step="1">
+        <span>Used to work out your speed from your power, like outdoors.</span></label>
+      <label class="f ride-only">Trainer mode<select id="sRideMode"><option value="sim">Hills: resistance follows the road</option><option value="erg">ERG: hold a fixed power</option></select></label>
+      <label class="f ride-only">ERG power (watts)<input type="number" id="sErg" min="50" max="600" step="5">
+        <span>Only used in ERG mode. Change it during a ride with + / −.</span></label>
+      <label class="f check run-only"><input type="checkbox" id="sAppStart"> Start the belt from the app (otherwise start it on the console)</label>
     </div>
 
     <h3>Company on the road</h3>
     <div class="settings">
-      <label class="f check inline"><input type="checkbox" id="sP1"> Pacer at <input type="text" id="sP1v" placeholder="6:00"> /km</label>
-      <label class="f check inline"><input type="checkbox" id="sP2"> Pacer at <input type="text" id="sP2v" placeholder="5:15"> /km</label>
-      <label class="f check"><input type="checkbox" id="sGhost"> Race my best run on this route (ghost)</label>
+      <label class="f check inline ride-only"><input type="checkbox" id="sR1"> Rider at <input type="text" id="sR1v" placeholder="180"> watts</label>
+      <label class="f check inline ride-only"><input type="checkbox" id="sR2"> Rider at <input type="text" id="sR2v" placeholder="250"> watts</label>
+      <label class="f check inline run-only"><input type="checkbox" id="sP1"> Pacer at <input type="text" id="sP1v" placeholder="6:00"> /km</label>
+      <label class="f check inline run-only"><input type="checkbox" id="sP2"> Pacer at <input type="text" id="sP2v" placeholder="5:15"> /km</label>
+      <label class="f check"><input type="checkbox" id="sGhost"> <span>Race my best <span id="ghostWord">run</span> on this route (ghost)</span></label>
     </div>
 
     <details>
@@ -234,7 +248,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ------------------------------------------------------------------ settings */
 const DEFAULTS = {difficulty:100, minInc:0, maxInc:12, step:0.5, lookahead:3, smooth:40, appStart:false,
-  pacer1:true, pace1:'6:00', pacer2:false, pace2:'5:15', ghost:true, routeId:'rolling', quality:'balanced', sky:'day'};
+  pacer1:true, pace1:'6:00', pacer2:false, pace2:'5:15', ghost:true, routeId:'rolling', quality:'balanced', sky:'day',
+  sport:'run', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
 const settings = {...DEFAULTS};
 try { Object.assign(settings, JSON.parse(localStorage.getItem('trailrun-settings') || '{}')); } catch (e) {}
 function saveSettings(){ try { localStorage.setItem('trailrun-settings', JSON.stringify(settings)); } catch (e) {} }
@@ -261,6 +276,12 @@ function curvFor(len, amp, freq, seed){
   const c = []; for (let d = 0; d <= len; d += 10) c.push(amp * (noise(d/freq + seed)*2 - 1) * edgeEase(d, len));
   return smoothArr(c, 3);
 }
+// long routes: bounded, sweeping bends (the heading swings left and right but never turns back, so the road can't loop onto itself)
+function curvWave(len, A, lam, A2, lam2, seed){
+  const c = []; for (let d = 0; d <= len; d += 10){ const e = edgeEase(d, len);
+    c.push(e*((A/lam)*Math.cos(d/lam + seed) + (A2/lam2)*Math.cos(d/lam2 + seed*1.7))); }
+  return c;
+}
 function fromFn(id, name, desc, len, fn, theme, amp, freq, seed){
   const e = []; for (let d = 0; d <= len; d += 10) e.push(fn(d));
   return finishRoute(id, name, desc, smoothArr(e, 2), curvFor(len, amp, freq, seed), theme);
@@ -280,7 +301,17 @@ const ROUTES = [
   fromFn('alpine', 'Alpine Climb', 'A twisting 5 km mountain climb averaging 6%, through pine forest.', 6000, d => {
     const c = clamp((d - 500) / 5000, 0, 1);
     return 300*c + 10*Math.sin(Math.PI*c)*Math.sin((d - 500)/220); }, 'alpine', 0.016, 170, 59),
+  (() => { const len = 24000, e = []; for (let d = 0; d <= len; d += 10) e.push(35*Math.sin(d/1800) + 15*Math.sin(d/650 + 1) + 5*Math.sin(d/240 + 2));
+    return finishRoute('highlands', 'Highlands Loop', 'A 24 km ride through rolling farmland with a few punchy climbs. Made for the bike.', smoothArr(e, 2), curvWave(len, 0.9, 900, 0.22, 160, 0.3), 'country'); })(),
+  (() => { const segs = [[1000, 0], [3000, 5], [3000, 7], [3000, 6], [1000, 1], [3000, -7], [3000, -5], [1000, 0]], e = [0]; let z = 0;
+    for (const [L, g] of segs) for (let k = 0; k < L/10; k++){ z += g/10; e.push(z); }
+    return finishRoute('pass', 'Mountain Pass', 'A 9 km climb at 5 to 7% to a snowy summit, then a fast descent. 18 km in total.', smoothArr(e, 3), curvWave((e.length - 1)*10, 1.1, 380, 0.25, 120, 1.1), 'alpine'); })(),
 ];
+// give the shorter preset routes bounded bends too, so no part of the road passes close to another
+for (const [id, A, lam, A2, lam2, sd] of [['coast', 0.6, 700, 0.15, 180, 0.2], ['repeats', 0.9, 260, 0.2, 90, 0.7], ['alpine', 1.15, 300, 0.25, 110, 1.3]]){
+  const i = ROUTES.findIndex(r => r.id === id), r = ROUTES[i];
+  ROUTES[i] = finishRoute(r.id, r.name, r.desc, r.elev, curvWave((r.elev.length - 1)*10, A, lam, A2, lam2, sd), r.theme);
+}
 try { const g = JSON.parse(localStorage.getItem('trailrun-gpx') || 'null'); if (g && g.elev) ROUTES.push(finishRoute(g.id, g.name, g.desc, g.elev, g.curv, 'country')); } catch (e) {}
 
 function parseGPX(text, fname){
@@ -323,9 +354,9 @@ function parseGPX(text, fname){
 /* ------------------------------------------------------------------ state */
 const S = {route:null, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:0, speed:0,
   grade:0, target:0, bias:0, legPhase:0, pacers:[], ghost:null, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0};
-const TM = {mode:'none', dev:null, cp:null, speed:null, incline:null, hr:null, incRange:null, spdRange:null,
+const TM = {mode:'none', dev:null, cp:null, speed:null, incline:null, hr:null, incRange:null, spdRange:null, kind:null, power:null, cadence:null, crank:null,
   control:false, lastSent:null, lastSentAt:0, wantConnected:false};
-const SIM = {speed:0, incline:0};
+const SIM = {speed:0, incline:0, power:150};
 const HRM = {hr:null, dev:null};
 
 function elevAt(d){
@@ -335,7 +366,16 @@ function elevAt(d){
   return r.elev[i0]*(1 - f) + r.elev[i1]*f;
 }
 function gradeAt(d){ const w = settings.smooth / 2; return (elevAt(d + w) - elevAt(d - w)) / (2*w) * 100; }
-function curSpeed(){ return TM.mode === 'ble' ? (TM.speed ?? 0) : TM.mode === 'sim' ? SIM.speed : 0; }
+function curSpeed(){ if (isRide()) return S.v*3.6; return TM.mode === 'ble' ? (TM.speed ?? 0) : TM.mode === 'sim' ? SIM.speed : 0; }
+const isRide = () => settings.sport === 'ride';
+const devWord = () => isRide() ? 'trainer' : 'treadmill';
+// ---- cycling physics: speed comes from your power, weight, the gradient, rolling resistance and air drag
+const BIKE = {kg:9, crr:0.004, cda:0.32, rho:1.2};
+function rideForce(v, gradePct){ const m = settings.riderKg + BIKE.kg, th = Math.atan(gradePct/100);
+  return m*9.81*(BIKE.crr*Math.cos(th) + Math.sin(th)) + 0.5*BIKE.rho*BIKE.cda*v*v; }
+function steadySpeed(P, gradePct){ let lo = 0.2, hi = 30; for (let i = 0; i < 40; i++){ const mid = (lo + hi)/2; if (mid*rideForce(mid, gradePct) > P) hi = mid; else lo = mid; } return lo; }
+function ridePower(){ return TM.mode === 'ble' ? (TM.power ?? 0) : TM.mode === 'sim' ? SIM.power : 0; }
+function rideCadence(){ if (TM.mode === 'ble') return TM.cadence; if (TM.mode === 'sim') return SIM.power > 0 ? Math.round(86 + 4*Math.sin(performance.now()/5000)) : 0; return null; }
 function curIncline(){
   if (TM.mode === 'ble') return TM.incline ?? TM.lastSent;
   if (TM.mode === 'sim') return SIM.incline;
@@ -364,7 +404,7 @@ function beep(f = 880){ try { actx = actx || new AudioContext(); const o = actx.
 function setTmPill(state, label){
   const p = $('#pTm'); p.classList.remove('on','busy','sim');
   if (state === 'on') p.classList.add('on'); if (state === 'busy') p.classList.add('busy');
-  $('#pTmTxt').textContent = label || 'Connect treadmill';
+  $('#pTmTxt').textContent = label || 'Connect ' + devWord();
   $('#bStop').classList.toggle('hidden', !(TM.mode === 'ble' && TM.cp));
 }
 
@@ -382,6 +422,31 @@ async function requestControl(){ const ok = await cpWrite([0x00], 'request contr
 async function ensureControl(){ if (!TM.control) await requestControl(); }
 async function setIncline(p){ await ensureControl(); const v = Math.round(p*10); return cpWrite([0x03, v & 0xff, (v >> 8) & 0xff], `set incline ${p.toFixed(1)}%`); }
 async function setSpeed(k){ await ensureControl(); const v = Math.round(k*100); return cpWrite([0x02, v & 0xff, (v >> 8) & 0xff], `set speed ${k.toFixed(1)} km/h`); }
+async function sendSimGrade(g){ await ensureControl(); const v = Math.round(g*100);   // FTMS indoor bike simulation: wind 0, grade, Crr 0.004, CdA-ish 0.51
+  return cpWrite([0x11, 0, 0, v & 0xff, (v >> 8) & 0xff, 40, 51], `set gradient ${g.toFixed(1)}%`); }
+async function setTargetPower(w){ await ensureControl(); const v = Math.round(w); return cpWrite([0x05, v & 0xff, (v >> 8) & 0xff], `ERG ${v} W`); }
+function onBikeData(e){
+  const dv = e.target.value; if (dv.byteLength < 2) return;
+  const f = dv.getUint16(0, true); let i = 2; const has = n => i + n <= dv.byteLength;
+  if (!(f & 0x0001) && has(2)){ TM.speed = dv.getUint16(i, true)/100; i += 2; }
+  if (f & 0x0002) i += 2;
+  if ((f & 0x0004) && has(2)){ TM.cadence = Math.round(dv.getUint16(i, true)/2); i += 2; }
+  if (f & 0x0008) i += 2;
+  if (f & 0x0010) i += 3;
+  if (f & 0x0020) i += 2;
+  if ((f & 0x0040) && has(2)){ TM.power = Math.max(0, dv.getInt16(i, true)); i += 2; }
+  if (f & 0x0080) i += 2;
+  if (f & 0x0100) i += 5;
+  if ((f & 0x0200) && has(1)){ const h = dv.getUint8(i); TM.hr = h || null; i += 1; }
+}
+function onPowerMeas(e){   // Cycling Power Service (read-only fallback)
+  const dv = e.target.value; if (dv.byteLength < 4) return;
+  const f = dv.getUint16(0, true); TM.power = Math.max(0, dv.getInt16(2, true)); let i = 4;
+  if (f & 0x01) i += 1; if (f & 0x04) i += 2; if (f & 0x10) i += 6;
+  if ((f & 0x20) && i + 4 <= dv.byteLength){ const revs = dv.getUint16(i, true), t = dv.getUint16(i + 2, true), c = TM.crank;
+    if (c){ const dr = (revs - c.revs + 65536) % 65536, dt = ((t - c.t + 65536) % 65536)/1024; if (dt > 0) TM.cadence = Math.round(dr/dt*60); else if (performance.now() - c.at > 3000) TM.cadence = 0; }
+    if (!c || revs !== c.revs) TM.crank = {revs, t, at:performance.now()}; }
+}
 async function startBelt(){ await ensureControl(); return cpWrite([0x07], 'start belt'); }
 async function stopBelt(){ await ensureControl(); return cpWrite([0x08, 0x01], 'stop belt'); }
 
@@ -401,11 +466,12 @@ function onTreadmillData(e){
 function onControlResponse(e){
   const dv = e.target.value; if (dv.byteLength < 3 || dv.getUint8(0) !== 0x80) return;
   const op = dv.getUint8(1), res = dv.getUint8(2);
-  const ops = {0:'request control', 2:'set speed', 3:'set incline', 7:'start', 8:'stop/pause'};
+  const ops = {0:'request control', 1:'reset', 2:'set speed', 3:'set incline', 5:'set power (ERG)', 7:'start', 8:'stop/pause', 17:'set gradient'};
   const rs = {1:'ok', 2:'not supported', 3:'invalid parameter', 4:'failed', 5:'control not permitted'};
   if (res === 1) return;
   log(`Treadmill replied "${rs[res] || res}" to ${ops[op] || 'op ' + op}`, 'bad');
   if (res === 5) TM.control = false;
+  if (op === 17 && res === 2) toast("This trainer doesn't accept gradient commands. Try ERG mode in the settings.", 9000);
   if (op === 3 && res === 2) toast("This treadmill doesn't accept incline commands over Bluetooth. Switch to Manual mode and follow the incline prompts.", 9000);
 }
 
@@ -414,7 +480,8 @@ async function connectTreadmill(scanAll){
   if (TM.mode === 'ble' && TM.dev && TM.dev.gatt.connected){
     if (confirmDisconnect()) { TM.wantConnected = false; TM.dev.gatt.disconnect(); } return; }
   try {
-    const opts = scanAll ? {acceptAllDevices:true, optionalServices:[FTMS, 'heart_rate', 'device_information']}
+    const opts = scanAll ? {acceptAllDevices:true, optionalServices:[FTMS, 0x1818, 'heart_rate', 'device_information']}
+                         : isRide() ? {filters:[{services:[FTMS]}, {services:[0x1818]}], optionalServices:[FTMS, 0x1818, 'heart_rate', 'device_information']}
                          : {filters:[{services:[FTMS]}], optionalServices:['heart_rate', 'device_information']};
     const dev = await navigator.bluetooth.requestDevice(opts);
     if (TM.mode === 'sim') toggleSim(false);
@@ -429,17 +496,30 @@ async function setupTreadmill(dev){
   setTmPill('busy', 'Connecting…'); TM.dev = dev; TM.wantConnected = true;
   if (!dev._trHooked){ dev.addEventListener('gattserverdisconnected', onTmDisconnect); dev._trHooked = true; }
   const server = await dev.gatt.connect();
-  let svc;
-  try { svc = await server.getPrimaryService(FTMS); }
-  catch (e) { dev.gatt.disconnect(); throw new Error(`"${dev.name || 'That device'}" has no FTMS fitness service, so no standard app can control it. Try Manual mode.`); }
-  const td = await svc.getCharacteristic(TREADMILL_DATA);
-  td.addEventListener('characteristicvaluechanged', onTreadmillData);
+  let svc = null; TM.cp = null; TM.kind = null; TM.power = null; TM.cadence = null; TM.crank = null;
+  try { svc = await server.getPrimaryService(FTMS); } catch (e) {}
+  if (!svc){
+    // no FTMS: a plain power meter / basic trainer can still give power and cadence
+    try { const cps = await server.getPrimaryService(0x1818), pm = await cps.getCharacteristic(0x2a63);
+      pm.addEventListener('characteristicvaluechanged', onPowerMeas); await pm.startNotifications(); TM.kind = 'bike';
+      TM.mode = 'ble'; TM.control = false; TM.lastSent = null;
+      log(`Connected to ${dev.name || 'power meter'}: power and cadence only (resistance can't be controlled)`, 'bad');
+      setTmPill('on', dev.name || 'Power meter'); toast('Connected for power and cadence. This device can\'t change resistance, so the hills won\'t be felt.', 8000); return;
+    } catch (e) {}
+    dev.gatt.disconnect(); throw new Error(`"${dev.name || 'That device'}" has no FTMS fitness service, so no standard app can control it. Try Manual mode.`);
+  }
+  let td = null;
+  if (isRide()){ try { td = await svc.getCharacteristic(0x2ad2); td.addEventListener('characteristicvaluechanged', onBikeData); TM.kind = 'bike'; } catch (e) {} }
+  if (!td){ try { td = await svc.getCharacteristic(TREADMILL_DATA); td.addEventListener('characteristicvaluechanged', onTreadmillData); TM.kind = 'treadmill'; } catch (e) {} }
+  if (!td){ try { td = await svc.getCharacteristic(0x2ad2); td.addEventListener('characteristicvaluechanged', onBikeData); TM.kind = 'bike'; } catch (e) {} }
+  if (!td){ dev.gatt.disconnect(); throw new Error(`"${dev.name || 'That device'}" doesn't send treadmill or bike data.`); }
   await td.startNotifications();
-  TM.cp = null;
+  if (TM.kind === 'bike' && !isRide()) toast('That looks like a bike trainer. Switch to Ride in ⚙ Route & settings.', 8000);
+  if (TM.kind === 'treadmill' && isRide()) toast('That looks like a treadmill. Switch to Run in ⚙ Route & settings.', 8000);
   try { const cp = await svc.getCharacteristic(CONTROL_POINT);
     cp.addEventListener('characteristicvaluechanged', onControlResponse);
     await cp.startNotifications(); TM.cp = cp; }
-  catch (e) { log("No control point: speed can be read, but the incline can't be set over Bluetooth.", 'bad'); }
+  catch (e) { log(TM.kind === 'bike' ? "No control point: power can be read, but resistance can't be set." : "No control point: speed can be read, but the incline can't be set over Bluetooth.", 'bad'); }
   try { const r = await (await svc.getCharacteristic(INC_RANGE)).readValue();
     TM.incRange = {min:r.getInt16(0, true)/10, max:r.getInt16(2, true)/10, inc:r.getUint16(4, true)/10};
     log(`Incline range ${TM.incRange.min}% to ${TM.incRange.max}% (step ${TM.incRange.inc}%)`); } catch (e) { TM.incRange = null; }
@@ -448,9 +528,10 @@ async function setupTreadmill(dev){
     log(`Speed range ${TM.spdRange.min} to ${TM.spdRange.max} km/h`); } catch (e) { TM.spdRange = null; }
   TM.mode = 'ble'; TM.control = false; TM.lastSent = null; TM.lastSentAt = 0;
   if (TM.cp) await requestControl();
-  log(`Connected to ${dev.name || 'treadmill'}${TM.cp ? ' (incline control available)' : ' (read-only)'}`);
-  setTmPill('on', dev.name || 'Treadmill');
-  toast(TM.cp ? 'Treadmill connected. Incline control is on.' : "Treadmill connected in read-only mode. The app follows your speed but can't set the incline.");
+  const word = TM.kind === 'bike' ? 'Trainer' : 'Treadmill', what = TM.kind === 'bike' ? 'resistance' : 'incline';
+  log(`Connected to ${dev.name || word}${TM.cp ? ` (${what} control available)` : ' (read-only)'}`);
+  setTmPill('on', dev.name || word);
+  toast(TM.cp ? `${word} connected. ${what[0].toUpperCase() + what.slice(1)} control is on.` : `${word} connected in read-only mode. The app can't set the ${what}.`);
 }
 let reconnectTries = 0;
 function onTmDisconnect(){
@@ -458,7 +539,7 @@ function onTmDisconnect(){
   if (!TM.wantConnected || !TM.dev){ TM.mode = 'none'; TM.cp = null; setTmPill('off'); return; }
   setTmPill('busy', 'Reconnecting…');
   if (reconnectTries++ < 3) setTimeout(() => setupTreadmill(TM.dev).then(() => reconnectTries = 0).catch(err => { log('Reconnect failed: ' + err.message, 'bad'); onTmDisconnect(); }), 1500);
-  else { TM.mode = 'none'; TM.cp = null; reconnectTries = 0; setTmPill('off'); toast('Lost the treadmill. Click "Connect treadmill" to reconnect.', 7000); }
+  else { TM.mode = 'none'; TM.cp = null; reconnectTries = 0; setTmPill('off'); toast(`Lost the ${devWord()}. Click "Connect ${devWord()}" to reconnect.`, 7000); }
 }
 
 async function connectHR(){
@@ -482,13 +563,25 @@ function toggleSim(on){
   TM.mode = on ? 'sim' : 'none';
   $('#pSim').classList.toggle('sim', on);
   if (on){ SIM.speed = SIM.speed || 8; SIM.incline = 0;
-    toast("Manual mode: set the app's speed to match your treadmill with + / − (or the ↑ ↓ keys). Change the incline on the console when you hear a beep.", 8000); }
+    toast(isRide() ? 'Demo mode: set your power with + / − (or the ↑ ↓ keys) and watch your speed change on the hills.'
+                   : "Manual mode: set the app's speed to match your treadmill with + / − (or the ↑ ↓ keys). Change the incline on the console when you hear a beep.", 8000); }
 }
 
 /* ------------------------------------------------------------------ control loop */
 function controlTick(){
   if (!S.route) return;
   S.grade = gradeAt(S.dist);
+  if (isRide()){
+    let g = gradeAt(S.dist + S.speed/3.6)*settings.difficulty/100 + S.bias;
+    g = clamp(Math.round(g*10)/10, -10, 20);
+    const erg = settings.rideMode === 'erg'; S.target = g;
+    if (S.phase === 'run' && TM.mode === 'ble' && TM.cp && TM.kind === 'bike'){
+      const now = performance.now();
+      if (erg){ if (TM.lastSent !== 'W' + settings.ergW || now - TM.lastSentAt > 15000){ TM.lastSent = 'W' + settings.ergW; TM.lastSentAt = now; setTargetPower(settings.ergW); } }
+      else if (typeof TM.lastSent !== 'number' || (Math.abs(g - TM.lastSent) >= 0.1 && now - TM.lastSentAt >= 1000) || now - TM.lastSentAt > 10000){ TM.lastSent = g; TM.lastSentAt = now; sendSimGrade(g); }
+    }
+    return;
+  }
   const ahead = S.dist + (S.speed/3.6) * settings.lookahead;
   let g = gradeAt(ahead) * settings.difficulty / 100 + S.bias;
   const st = stepEff();
@@ -512,11 +605,16 @@ function flashIncl(){ const c = $('#inclCard'); c.classList.add('flash'); setTim
 function buildPacers(){
   const out = [];
   const add = (on, v, color, rgb) => { const p = parsePace(v); if (on && p) out.push({name:'Pacer ' + fmtPace(p), pace:p, color, rgb, dist:0, ph:Math.random()*6}); };
+  if (isRide()){
+    const addW = (on, w, color, rgb) => { const v = parseInt(w, 10); if (on && v > 0) out.push({name:'Rider ' + v + ' W', watts:v, color, rgb, dist:0, ph:Math.random()*6}); };
+    addW(settings.rpacer1, settings.rw1, '#38c6a8', [40, 190, 160]); addW(settings.rpacer2, settings.rw2, '#b48cff', [170, 120, 250]);
+    return out;
+  }
   add(settings.pacer1, settings.pace1, '#38c6a8', [40, 190, 160]); add(settings.pacer2, settings.pace2, '#b48cff', [170, 120, 250]);
   return out;
 }
-function pacerSpeed(p){ const g = gradeAt(p.dist); const f = g > 0 ? 1 + 0.033*g : Math.max(0.88, 1 + 0.018*g); return (1000 / p.pace) / f; }
-function ghostKey(){ return 'trailrun-ghost-' + S.route.id; }
+function pacerSpeed(p){ const g = gradeAt(p.dist); if (p.watts) return steadySpeed(p.watts, g); const f = g > 0 ? 1 + 0.033*g : Math.max(0.88, 1 + 0.018*g); return (1000 / p.pace) / f; }
+function ghostKey(){ return 'trailrun-ghost-' + (isRide() ? 'ride-' : '') + S.route.id; }
 function loadGhost(){ try { return JSON.parse(localStorage.getItem(ghostKey()) || 'null'); } catch (e) { return null; } }
 function ghostDist(){
   const g = S.ghost; if (!g || !g.rec.length) return null; const r = g.rec, t = S.moving;
@@ -532,7 +630,7 @@ function selectRoute(id){
   resetRun();
 }
 function resetRun(){
-  Object.assign(S, {phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
+  Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
   S.pacers = buildPacers(); S.ghost = null; SIM.incline = 0;
   $('#bStart').disabled = false; $('#bStart').textContent = 'Start run'; $('#bPause').disabled = true; $('#bEnd').disabled = true;
 }
@@ -540,31 +638,35 @@ let wakeLock = null;
 async function startRun(){
   closeSetup(); resetRun();
   S.ghost = settings.ghost ? loadGhost() : null;
-  if (TM.mode === 'none') toast('No treadmill connected. Connect one, or turn on Manual mode, to start moving.', 6000);
+  if (TM.mode === 'none') toast(`No ${devWord()} connected. Connect one, or turn on ${isRide() ? 'Demo' : 'Manual'} mode, to start moving.`, 6000);
   S.phase = 'countdown'; $('#bStart').disabled = true;
   const cd = $('#countdown'); cd.classList.remove('hidden');
   if (TM.mode === 'ble' && TM.cp){ await ensureControl(); TM.lastSent = null; controlTick(); }
   for (const n of ['3','2','1','GO']){ cd.textContent = n; beep(n === 'GO' ? 1200 : 700); await new Promise(r => setTimeout(r, 850)); }
   cd.classList.add('hidden');
   S.phase = 'run'; TM.lastSent = null; TM.lastSentAt = 0; S.target = -999; forceIncline();
-  if (TM.mode === 'ble' && settings.appStart) startBelt();
-  $('#bPause').disabled = false; $('#bEnd').disabled = false; $('#bStart').textContent = 'Running';
+  if (TM.mode === 'ble' && settings.appStart && TM.kind === 'treadmill') startBelt();
+  if (TM.mode === 'ble' && TM.cp && TM.kind === 'bike') cpWrite([0x07], 'start');
+  $('#bPause').disabled = false; $('#bEnd').disabled = false; $('#bStart').textContent = isRide() ? 'Riding' : 'Running';
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
 }
 function togglePause(){ if (S.phase !== 'run') return; S.paused = !S.paused; $('#bPause').textContent = S.paused ? 'Resume' : 'Pause'; }
 function finishRun(completed){
   if (S.phase !== 'run') return;
   S.phase = 'done';
-  if (TM.mode === 'ble' && TM.cp){ const z = clamp(0, effMin(), effMax()); TM.lastSent = z; setIncline(z); }
+  resetResistance();
   try { wakeLock && wakeLock.release(); } catch (e) {}
   let pb = false;
   if (completed && S.ghostRec.length > 10){
     const prev = loadGhost();
     if (!prev || S.moving < prev.time){ pb = !!prev; try { localStorage.setItem(ghostKey(), JSON.stringify({time:S.moving, rec:S.ghostRec, date:Date.now()})); } catch (e) {} }
   }
-  $('#sumTitle').textContent = completed ? (pb ? 'New best on this route!' : 'Route complete') : 'Run ended';
+  $('#sumTitle').textContent = completed ? (pb ? 'New best on this route!' : 'Route complete') : (isRide() ? 'Ride ended' : 'Run ended');
   $('#sumSub').textContent = S.route.name + (completed && !pb && S.ghost ? ` · your best is ${fmtTime(S.ghost.time)}` : '');
-  const tiles = [['Distance', (S.dist/1000).toFixed(2), 'km'], ['Time', fmtTime(S.moving), ''],
+  const tiles = isRide() ? [['Distance', (S.dist/1000).toFixed(2), 'km'], ['Time', fmtTime(S.moving), ''],
+    ['Avg speed', S.moving > 0 ? (S.dist/S.moving*3.6).toFixed(1) : '--', 'km/h'], ['Avg power', S.pN ? Math.round(S.pSum/S.pN) : '--', 'W'],
+    ['Max power', Math.round(S.pMax), 'W'], ['Climbed', Math.round(S.elevGain), 'm'], ['Avg HR', S.hrN ? Math.round(S.hrSum/S.hrN) : '--', 'bpm']]
+  : [['Distance', (S.dist/1000).toFixed(2), 'km'], ['Time', fmtTime(S.moving), ''],
     ['Avg pace', fmtPace(S.dist > 10 ? S.moving/(S.dist/1000) : 0), '/km'], ['Climbed', Math.round(S.elevGain), 'm'],
     ['Avg HR', S.hrN ? Math.round(S.hrSum/S.hrN) : '--', 'bpm']];
   $('#sumStats').innerHTML = tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`).join('');
@@ -575,20 +677,31 @@ function finishRun(completed){
 /* ------------------------------------------------------------------ HUD */
 function updateHUD(){
   const r = S.route, sp = S.speed;
-  $('#vPace').innerHTML = fmtPace(sp > 0.5 ? 3600/sp : 0) + '<small>/km</small>';
+  if (isRide()){
+    const P = ridePower(), cad = rideCadence();
+    $('#vPace').innerHTML = Math.round(P) + '<small>W</small>';
+    $('#vLeft').innerHTML = (cad == null ? '--' : cad) + '<small>rpm</small>';
+    $('#vAlt').innerHTML = (P/settings.riderKg).toFixed(1) + '<small>W/kg</small>';
+  } else $('#vPace').innerHTML = fmtPace(sp > 0.5 ? 3600/sp : 0) + '<small>/km</small>';
   $('#vSpeed').innerHTML = sp.toFixed(1) + '<small>km/h</small>';
   $('#vDist').innerHTML = (S.dist/1000).toFixed(2) + `<small>/ ${r ? (r.length/1000).toFixed(1) : '0'} km</small>`;
   $('#vTime').textContent = fmtTime(S.moving);
   $('#vElev').innerHTML = Math.round(S.elevGain) + '<small>m</small>';
   const hr = HRM.hr ?? TM.hr; $('#vHr').innerHTML = (hr ?? '--') + '<small>bpm</small>';
-  $('#vLeft').innerHTML = r ? Math.max(0, (r.length - S.dist)/1000).toFixed(2) + '<small>km</small>' : '--';
-  $('#vAlt').innerHTML = Math.round(elevAt(S.dist)) + '<small>m</small>';
+  if (!isRide()){ $('#vLeft').innerHTML = r ? Math.max(0, (r.length - S.dist)/1000).toFixed(2) + '<small>km</small>' : '--';
+    $('#vAlt').innerHTML = Math.round(elevAt(S.dist)) + '<small>m</small>'; }
   const g = S.grade; const ge = $('#vGrade'); ge.innerHTML = (g >= 0 ? '' : '−') + Math.abs(g).toFixed(1) + '<small>%</small>';
   ge.style.color = g > 6 ? '#ff6b6b' : g > 3 ? '#ff9f43' : g > 0.8 ? '#ffd166' : g < -0.8 ? '#6ec6ff' : '#9be7c4';
+  if (isRide()){
+    const erg = settings.rideMode === 'erg';
+    $('#vIncl').textContent = TM.mode === 'ble' && TM.cp && TM.kind === 'bike' ? (erg ? settings.ergW + ' W' : (typeof TM.lastSent === 'number' ? TM.lastSent.toFixed(1) + '%' : '--')) : '--';
+    $('#vTarget').textContent = erg ? 'ERG ' + settings.ergW + ' W' : (S.target < -100 ? '--' : S.target.toFixed(1) + '%');
+  } else {
   const ci = curIncline(); $('#vIncl').textContent = ci == null ? '--' : ci.toFixed(1) + '%';
   $('#vTarget').textContent = S.target < -100 ? '--' : S.target.toFixed(1) + '%';
+  }
   $('#vBias').textContent = (S.bias > 0 ? '+' : '') + S.bias.toFixed(1) + '%';
-  const manual = S.phase === 'run' && !(TM.mode === 'ble' && TM.cp);
+  const manual = !isRide() && S.phase === 'run' && !(TM.mode === 'ble' && TM.cp);
   const mh = $('#manualHint'); mh.classList.toggle('hidden', !manual);
   if (manual) mh.textContent = `Set your treadmill to ${S.target.toFixed(1)}%`;
   // pacers panel
@@ -1080,6 +1193,13 @@ let lastT = performance.now(), tickAcc = 0;
 function frame(t){
   const dt = Math.min(0.1, (t - lastT)/1000); lastT = t;
   if (TM.mode === 'sim'){ const goal = S.phase === 'run' && S.target > -100 ? S.target : 0; SIM.incline += clamp(goal - SIM.incline, -0.6*dt, 0.6*dt); }
+  if (isRide()){
+    if (S.phase === 'run' && !S.paused && S.route){
+      const P = ridePower(), a = (P/Math.max(S.v, 2) - rideForce(S.v, gradeAt(S.dist)))/(settings.riderKg + BIKE.kg + 1);
+      S.v = Math.max(0, S.v + a*dt); if (S.v < 0.15 && P < 1) S.v = 0;
+      S.pSum += P*dt; S.pN += dt; S.pMax = Math.max(S.pMax, P);
+    } else S.v = Math.max(0, S.v - 3*dt);
+  }
   S.speed = curSpeed();
   if (S.phase === 'run' && !S.paused && S.route){
     if (S.speed > 0.3){
@@ -1090,7 +1210,8 @@ function frame(t){
     const e = elevAt(S.dist); if (e > S.lastElev) S.elevGain += e - S.lastElev; S.lastElev = e;
     if (S.dist >= S.route.length){ S.dist = S.route.length; finishRun(true); }
   }
-  if (S.speed > 0.3) S.legPhase += dt*(2.6 + S.speed*0.05)*Math.PI;
+  if (isRide()){ const cad = rideCadence() || 0; S.legPhase += dt*cad/60*Math.PI*2; }
+  else if (S.speed > 0.3) S.legPhase += dt*(2.6 + S.speed*0.05)*Math.PI;
   tickAcc += dt; if (tickAcc >= 0.5){ tickAcc = 0; controlTick(); updateHUD(); }
   renderScene(t, dt); drawProfile();
   requestAnimationFrame(frame);
@@ -1126,11 +1247,12 @@ function bindSettings(){
     else { el.value = settings[key]; el.oninput = () => { settings[key] = num ? (parseFloat(el.value) || 0) : el.value; saveSettings(); onSettingsChanged(); }; } };
   bind('#sDiff', 'difficulty', true); bind('#sMax', 'maxInc', true); bind('#sMin', 'minInc', true); bind('#sStep', 'step', true);
   bind('#sLook', 'lookahead', true); bind('#sAppStart', 'appStart'); bind('#sP1', 'pacer1'); bind('#sP1v', 'pace1');
-  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky');
+  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
+  bind('#sR1', 'rpacer1'); bind('#sR1v', 'rw1'); bind('#sR2', 'rpacer2'); bind('#sR2v', 'rw2');
   onSettingsChanged();
 }
 function onSettingsChanged(){
-  $('#diffVal').textContent = settings.difficulty + '%';
+  $('#diffVal').textContent = settings.difficulty + '%'; if (!(settings.riderKg >= 30)) settings.riderKg = 75; TM.lastSent = null;
   if (settings.step < 0.1) settings.step = 0.1;
   if (S.phase === 'setup') S.pacers = buildPacers();
 }
@@ -1141,16 +1263,67 @@ function closeSetup(){ $('#setup').classList.add('hidden'); }
 
 /* ------------------------------------------------------------------ controls */
 function nudgeSpeed(d){
+  if (isRide()){
+    if (settings.rideMode === 'erg' && (TM.mode === 'ble' || TM.mode === 'sim')){ settings.ergW = clamp(settings.ergW + d*20, 50, 600); saveSettings(); $('#sErg').value = settings.ergW; forceIncline(); toast('ERG target ' + settings.ergW + ' W', 1500); if (TM.mode === 'sim') SIM.power = settings.ergW; return; }
+    if (TM.mode === 'sim'){ SIM.power = clamp(SIM.power + d*20, 0, 1200); return; }
+    if (TM.mode === 'ble') return toast('Pedal harder or softer to change speed. Your trainer measures your power.', 3000);
+    return toast('Connect a trainer or turn on Demo mode first.');
+  }
   if (TM.mode === 'sim'){ SIM.speed = clamp(Math.round((SIM.speed + d)*10)/10, 0, 22); }
   else if (TM.mode === 'ble'){ if (!TM.cp) return toast("This treadmill doesn't accept speed commands. Use the console.");
     const r = TM.spdRange || {min:0.8, max:16}; setSpeed(clamp((TM.speed ?? 0) + d, r.min, r.max)); }
   else toast('Connect a treadmill or turn on Manual mode first.');
 }
-function nudgeBias(d){ S.bias = clamp(Math.round((S.bias + d)*10)/10, -10, 10); forceIncline(); updateHUD(); }
+function nudgeBias(d){ S.bias = clamp(Math.round((S.bias + d)*10)/10, -10, 10); TM.lastSent = null; forceIncline(); updateHUD(); }
+function resetResistance(){
+  if (!(TM.mode === 'ble' && TM.cp)) return;
+  if (TM.kind === 'bike'){ TM.lastSent = 0; sendSimGrade(0); }
+  else { const z = clamp(0, effMin(), effMax()); TM.lastSent = z; setIncline(z); }
+}
+// ---- End session: finish the run or ride, make the machine safe, disconnect everything
+async function endSession(){
+  const active = S.phase === 'run' || S.phase === 'countdown';
+  const msg = TM.mode === 'ble' ? (TM.kind === 'bike' ? 'End this session? Your ride is saved, the trainer goes back to flat and everything disconnects.'
+                                                       : 'End this session? Your run is saved, the incline goes to 0%, the belt stops and everything disconnects.')
+                                : 'End this session?' + (active ? ' Your ' + (isRide() ? 'ride' : 'run') + ' will be saved.' : '');
+  if (!window.confirm(msg)) return;
+  if (S.phase === 'countdown') S.phase = 'run';
+  if (active) finishRun(false); else resetResistance();
+  if (TM.mode === 'ble'){
+    try { await new Promise(r => setTimeout(r, 60)); await gq;   // let the flat-gradient / 0% incline command go out first
+      if (TM.cp && TM.kind === 'treadmill') await stopBelt(); await gq; } catch (e) {}
+    TM.wantConnected = false; try { TM.dev && TM.dev.gatt.connected && TM.dev.gatt.disconnect(); } catch (e) {}
+    TM.mode = 'none'; TM.cp = null; TM.kind = null; TM.speed = 0; TM.power = null; TM.cadence = null; setTmPill('off');
+  }
+  if (TM.mode === 'sim') toggleSim(false);
+  if (HRM.dev){ try { HRM.dev.gatt.disconnect(); } catch (e) {} HRM.dev = null; HRM.hr = null; }
+  try { wakeLock && wakeLock.release(); } catch (e) {}
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (!active){ resetRun(); openSetup(); }
+  log('Session ended: everything disconnected.'); toast('Session ended. Everything is disconnected. You can close TrailRun now.', 6000);
+}
+function applySport(){
+  const ride = isRide();
+  document.body.classList.toggle('ride', ride);
+  document.querySelectorAll('.sbtn').forEach(b => b.classList.toggle('on', b.dataset.s === settings.sport));
+  $('#kPace').textContent = ride ? 'Power' : 'Pace'; $('#kLeft').textContent = ride ? 'Cadence' : 'To go'; $('#kAlt').textContent = ride ? 'Watts per kg' : 'Altitude';
+  $('#kIn1').textContent = ride ? 'Sent to trainer' : 'Treadmill now'; $('#kIn2').textContent = ride ? 'Target' : 'Target';
+  $('#lblSpeed').textContent = ride ? 'Power' : 'Speed'; $('#lblOff').textContent = ride ? 'Gradient offset' : 'Incline offset';
+  $('#ghostWord').textContent = ride ? 'ride' : 'run'; $('#hDiff').textContent = ride ? 'Trainer & difficulty' : 'Treadmill & difficulty';
+  $('#routeSub').textContent = ride ? 'Your smart trainer gets harder on the climbs and easier on the descents. Your speed comes from your power, like outdoors.'
+                                    : "Your treadmill's incline follows the hills. You control the speed on the console or with the + / − buttons.";
+  $('#pSim').title = ride ? 'No trainer? Try the app with a simulated power' : "No Bluetooth? Match the app's speed to your treadmill by hand";
+  if (TM.mode !== 'ble') setTmPill('off');
+  TM.lastSent = null;
+  if (S.phase === 'setup' || S.phase === 'done') resetRun();
+}
 $('#pTm').onclick = () => connectTreadmill(false);
 $('#bScanAll').onclick = () => connectTreadmill(true);
 $('#pHr').onclick = connectHR;
 $('#pSim').onclick = () => toggleSim();
+$('#pEnd').onclick = endSession;
+document.querySelectorAll('.sbtn').forEach(b => b.onclick = () => { if (S.phase === 'run' || S.phase === 'countdown') return toast('End the current session before switching.');
+  settings.sport = b.dataset.s; saveSettings(); applySport(); });
 $('#pLog').onclick = () => $('#log').classList.toggle('hidden');
 $('#pSet').onclick = openSetup;
 $('#bGo').onclick = () => { if (S.phase === 'run' || S.phase === 'countdown') closeSetup(); else startRun(); };
@@ -1175,7 +1348,7 @@ document.addEventListener('visibilitychange', async () => { if (document.visibil
 /* ------------------------------------------------------------------ boot */
 resize();
 S.route = ROUTES.find(r => r.id === settings.routeId) || ROUTES[0];
-resetRun(); bindSettings(); renderRoutes();
+resetRun(); bindSettings(); applySport(); renderRoutes();
 if (!navigator.bluetooth) $('#setupNote').textContent = "This browser doesn't support Web Bluetooth. Manual mode still works. For automatic incline, open this page in Chrome or Edge, or in Bluefy on iPhone.";
 log('TrailRun ready. Connect a treadmill that supports FTMS, or use Manual / demo mode.');
 if (settings.quality === '2d') $('#loading') && $('#loading').remove();

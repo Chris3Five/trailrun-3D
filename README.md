@@ -48,6 +48,24 @@ The first visit downloads the 3D world (about 36 MB) and saves it. After that, T
 
 **On your TV:** connect the laptop to the TV with an HDMI cable and press **F** for full screen.
 
+## Ride mode (smart trainer)
+
+Open ⚙ **Route & settings** and choose **🚴 Ride · smart trainer** at the top. You see the road over your handlebars.
+
+1. Close Zwift and any other cycling app, because the trainer accepts one connection at a time.
+2. Click **Connect trainer** and choose your trainer from the list.
+3. Enter **Your weight**. TrailRun works out your speed from your power, your weight and the gradient, like riding outdoors.
+4. Choose a **Trainer mode**:
+   - **Hills:** the resistance follows the road. **Hill difficulty** works like Zwift's trainer difficulty (50% halves every climb).
+   - **ERG:** the trainer holds a fixed power for structured efforts. Change it during a ride with **+ / −**.
+
+The longer **Highlands Loop** (24 km) and **Mountain Pass** (18 km) routes are made for the bike.
+Trainers that only report power (with no FTMS support) still connect, but the hills can't change the resistance.
+
+## Ending a session
+
+**⏏ End session** saves your run or ride and makes the machine safe. A treadmill goes to 0% incline and the belt stops; a trainer goes back to flat. It then disconnects everything, so you can close TrailRun.
+
 ## Settings worth knowing (⚙ Route & settings)
 
 - **Graphics:** *High* adds ambient occlusion (soft shadows where objects meet the ground), sharper shadows and denser grass.
