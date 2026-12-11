@@ -669,6 +669,9 @@ function selectRoute(id){
   S.route = ROUTES.find(r => r.id === id) || ROUTES[0]; settings.routeId = S.route.id; saveSettings();
   document.querySelectorAll('.route[data-id]').forEach(el => el.classList.toggle('sel', el.dataset.id === S.route.id));
   resetRun();
+  // imported with an older version: no map layout or race timing was kept, so ask for the file once more
+  if (S.route.id.startsWith('gpx:') && !S.route.xy && !selectRoute.nudged){ selectRoute.nudged = true;
+    setTimeout(() => toast('This route was imported with an older version of TrailRun, so it has no race-day timing. Import the GPX file again to ride the real course and chase your race-day self.', 10000), 800); }
 }
 function resetRun(){
   Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
