@@ -92,3 +92,8 @@ At the end of the ride you get a split-by-split table comparing today against ra
 
 Imported courses are laid out from their real map positions. Where a course comes back along the same road, the return leg appears as the other carriageway beside you. Traffic keeps left.
 You can choose the scenery for imported routes in settings, and turn the race-day marker off there too.
+
+## Saving rides and runs
+At the end of a ride or run, press **Save ride** to keep it on this device. Press **Strava / Garmin file** to download a `.tcx` file with your power, cadence, heart rate, speed and distance.
+Upload that file at strava.com (+ → Upload activity) or in Garmin Connect (Import data).
+Your saved sessions are listed under **Route & settings → My saved rides and runs**, where you can download or delete them. You can also tick the option there to save every session automatically.

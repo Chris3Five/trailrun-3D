@@ -59,6 +59,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .spacer{flex:1}
 .modal{position:fixed;inset:0;background:rgba(5,8,12,.74);display:flex;align-items:center;justify-content:center;z-index:10;backdrop-filter:blur(4px)}
 .modal.hidden{display:none}
+.hist{display:flex;flex-direction:column;gap:6px}
+.hist .row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}
+.hist .row .what{flex:1;min-width:0}.hist .row .what b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist .row .what span{color:var(--mute);font-size:12px}.hist .row .btn{padding:4px 10px}
+.hist .empty{color:var(--mute);font-size:13px}
 .card{background:#121b25;border:1px solid var(--line);border-radius:18px;width:min(940px,95vw);max-height:92vh;overflow:auto;padding:22px 24px}
 .card h2{margin:0 0 4px;font-size:22px}
 .card h3{margin:20px 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--mute)}
@@ -218,6 +223,12 @@ body:not(.ride) .ride-only{display:none !important}
       <label class="f check"><input type="checkbox" id="sGhost"> <span>Race my best <span id="ghostWord">run</span> on this route (ghost)</span></label>
     </div>
 
+    <h3>My saved rides and runs</h3>
+    <div class="settings">
+      <label class="f check"><input type="checkbox" id="sAutoSave"> <span>Save every ride and run automatically when it ends</span></label>
+      <div id="histList" class="hist"></div>
+    </div>
+
     <details>
       <summary>Connection help</summary>
       <ul>
@@ -244,6 +255,8 @@ body:not(.ride) .ride-only{display:none !important}
     <div class="stats" id="sumStats"></div>
     <div class="foot">
       <button class="btn" id="bClose" style="margin-right:auto">✕ Close TrailRun</button>
+      <button class="btn" id="bSave">💾 Save ride</button>
+      <button class="btn" id="bTcx" title="A .tcx file you can upload to Strava or Garmin Connect">⬇ Strava / Garmin file</button>
       <button class="btn" id="bAgain">Run it again</button>
       <button class="btn primary" id="bOther">Choose a route</button>
     </div>
@@ -260,7 +273,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* ------------------------------------------------------------------ settings */
 const DEFAULTS = {difficulty:100, minInc:0, maxInc:12, step:0.5, lookahead:3, smooth:40, appStart:false,
   pacer1:true, pace1:'6:00', pacer2:false, pace2:'5:15', ghost:true, routeId:'rolling', quality:'balanced', sky:'day',
-  sport:'run', raceGhost:true, gpxTheme:'country', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
+  sport:'run', autoSave:false, raceGhost:true, gpxTheme:'country', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
 const settings = {...DEFAULTS};
 try { Object.assign(settings, JSON.parse(localStorage.getItem('trailrun-settings') || '{}')); } catch (e) {}
 function saveSettings(){ try { localStorage.setItem('trailrun-settings', JSON.stringify(settings)); } catch (e) {} }
@@ -378,7 +391,7 @@ function parseGPX(text, fname){
 
 /* ------------------------------------------------------------------ state */
 const S = {route:null, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:0, speed:0,
-  grade:0, target:0, bias:0, legPhase:0, pacers:[], ghost:null, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0};
+  grade:0, target:0, bias:0, legPhase:0, pacers:[], ghost:null, ghostRec:[], track:[], t0:0, saved:false, lastRec:-1, lastAnn:0, hrSum:0, hrN:0};
 const TM = {mode:'none', dev:null, cp:null, speed:null, incline:null, hr:null, incRange:null, spdRange:null, kind:null, power:null, cadence:null, crank:null,
   control:false, lastSent:null, lastSentAt:0, wantConnected:false};
 const SIM = {speed:0, incline:0, power:150};
@@ -641,6 +654,67 @@ function buildPacers(){
 }
 function pacerSpeed(p){ const g = gradeAt(p.dist); if (p.watts) return steadySpeed(p.watts, g); const f = g > 0 ? 1 + 0.033*g : Math.max(0.88, 1 + 0.018*g); return (1000 / p.pace) / f; }
 function ghostKey(){ return 'trailrun-ghost-' + (isRide() ? 'ride-' : '') + S.route.id; }
+/* ---------- saved sessions (kept on this device in IndexedDB) ---------- */
+function buildSession(completed){
+  if (S.track.length < 5) return null;
+  return {id:'s' + S.t0, start:S.t0, sport:isRide() ? 'ride' : 'run', route:S.route.name, routeId:S.route.id, completed:!!completed,
+    dist:Math.round(S.dist), time:Math.round(S.moving), climb:Math.round(S.elevGain),
+    avgW:S.pN ? Math.round(S.pSum/S.pN) : null, maxW:S.pMax ? Math.round(S.pMax) : null, avgHr:S.hrN ? Math.round(S.hrSum/S.hrN) : null,
+    raceTime:S.race ? S.race.time : null, track:S.track.slice()};
+}
+const DB = {db:null};
+function dbOpen(){ if (DB.db) return Promise.resolve(DB.db);
+  return new Promise((res, rej) => { const q = indexedDB.open('trailrun', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('sessions', {keyPath:'id'});
+    q.onsuccess = () => res(DB.db = q.result); q.onerror = () => rej(q.error); }); }
+async function dbDo(mode, fn){ const db = await dbOpen();
+  return new Promise((res, rej) => { const tx = db.transaction('sessions', mode), st = tx.objectStore('sessions'), q = fn(st);
+    tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); }); }
+async function saveSession(s){
+  try { await dbDo('readwrite', st => st.put(s)); S.saved = true;
+    $('#bSave').textContent = '✓ Saved'; $('#bSave').disabled = true; $('#bSave').classList.remove('primary');
+    toast(`Saved to this device. Find it under Route & settings → My saved rides and runs.`, 5000); renderHistory();
+  } catch (e) { toast("Couldn't save on this device: " + (e.message || e), 6000); }
+}
+async function renderHistory(){
+  const el = $('#histList'); if (!el) return;
+  let list = []; try { list = await dbDo('readonly', st => st.getAll()) || []; } catch (e) {}
+  list.sort((a, b) => b.start - a.start);
+  if (!list.length){ el.innerHTML = '<div class="empty">Nothing saved yet. Press "Save ride" at the end of a ride.</div>'; return; }
+  el.innerHTML = list.map(s => `<div class="row" data-id="${s.id}"><div class="what"><b>${s.sport === 'ride' ? '🚴' : '🏃'} ${escapeHtml(s.route)}</b>
+    <span>${new Date(s.start).toLocaleString(undefined, {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'})} · ${(s.dist/1000).toFixed(1)} km · ${fmtTime(s.time)}${s.avgW ? ' · ' + s.avgW + ' W' : ''}${s.avgHr ? ' · ' + s.avgHr + ' bpm' : ''}</span></div>
+    <button class="btn" data-act="tcx" title="Upload this file to Strava or Garmin Connect">⬇ .tcx</button><button class="btn" data-act="del" title="Delete">🗑</button></div>`).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = async () => {
+    const id = b.closest('.row').dataset.id, s = list.find(x => x.id === id); if (!s) return;
+    if (b.dataset.act === 'tcx') downloadTCX(s);
+    else if (b.dataset.act === 'del'){
+      if (b.dataset.armed){ await dbDo('readwrite', st => st.delete(id)); renderHistory(); }
+      else { b.dataset.armed = '1'; b.textContent = 'Delete?'; setTimeout(() => { if (b.isConnected){ delete b.dataset.armed; b.textContent = '🗑'; } }, 3000); }
+    }
+  });
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'})[c]); }
+// TCX: accepted by Strava and Garmin Connect, carries power, cadence, heart rate and speed
+function downloadTCX(s){
+  const iso = t => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z'), ride = s.sport === 'ride', tr = s.track;
+  const pts = tr.map((p, i) => { const nx = tr[Math.min(i + 1, tr.length - 1)], pv = tr[Math.max(i - 1, 0)], v = nx[0] > pv[0] ? (nx[1] - pv[1])/(nx[0] - pv[0]) : 0;
+    return `<Trackpoint><Time>${iso(s.start + p[0]*1000)}</Time><AltitudeMeters>${p[2]}</AltitudeMeters><DistanceMeters>${p[1]}</DistanceMeters>`
+      + (p[5] ? `<HeartRateBpm><Value>${p[5]}</Value></HeartRateBpm>` : '') + (ride && p[4] != null ? `<Cadence>${p[4]}</Cadence>` : '')
+      + `<Extensions><ns3:TPX><ns3:Speed>${v.toFixed(2)}</ns3:Speed>${ride && p[3] != null ? `<ns3:Watts>${p[3]}</ns3:Watts>` : ''}</ns3:TPX></Extensions></Trackpoint>`; }).join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+<Activities><Activity Sport="${ride ? 'Biking' : 'Running'}"><Id>${iso(s.start)}</Id>
+<Lap StartTime="${iso(s.start)}"><TotalTimeSeconds>${s.time}</TotalTimeSeconds><DistanceMeters>${s.dist}</DistanceMeters><Calories>0</Calories>${s.avgHr ? `<AverageHeartRateBpm><Value>${s.avgHr}</Value></AverageHeartRateBpm>` : ''}<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>
+<Track>
+${pts}
+</Track>${s.avgW ? `<Extensions><ns3:LX><ns3:AvgWatts>${s.avgW}</ns3:AvgWatts></ns3:LX></Extensions>` : ''}</Lap>
+<Notes>TrailRun indoor ${ride ? 'ride' : 'run'}: ${escapeHtml(s.route)}</Notes></Activity></Activities>
+</TrainingCenterDatabase>`;
+  const a = document.createElement('a'), d = new Date(s.start);
+  a.href = URL.createObjectURL(new Blob([xml], {type:'application/vnd.garmin.tcx+xml'}));
+  a.download = `TrailRun ${d.toISOString().slice(0, 10)} ${s.route.replace(/[^\w .-]+/g, '').slice(0, 40)}.tcx`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
 function raceKey(){ return 'trailrun-race-' + S.route.id; }
 function loadRace(){ try { return JSON.parse(localStorage.getItem(raceKey()) || 'null'); } catch (e) { return null; } }
 function recAt(rec, t){   // rec: [[seconds, metres, hr?], ...] -> where you were at time t
@@ -674,7 +748,7 @@ function selectRoute(id){
     setTimeout(() => toast('This route was imported with an older version of TrailRun, so it has no race-day timing. Import the GPX file again to ride the real course and chase your race-day self.', 10000), 800); }
 }
 function resetRun(){
-  Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
+  Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], track:[], t0:0, saved:false, lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
   S.pacers = buildPacers(); S.ghost = null; S.race = null; SIM.incline = 0;
   $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act(); $('#bPause').disabled = true; $('#bEnd').disabled = true;
 }
@@ -730,6 +804,10 @@ function finishRun(completed){
       <table><tr><th>Split</th><th>Race day</th><th>Today</th><th>Gap</th></tr>${rows.join('')}</table></div>`);
     if (completed) $('#sumSub').textContent += ` · race day ${fmtTime(S.race.time)}, today ${fmtTime(S.moving)} (${S.moving <= S.race.time ? '−' : '+'}${fmtTime(Math.abs(S.moving - S.race.time))})`;
   }
+  S.lastSession = buildSession(completed);
+  $('#bSave').disabled = $('#bTcx').disabled = !S.lastSession;
+  $('#bSave').textContent = '💾 Save ' + act(); $('#bSave').classList.add('primary');
+  if (S.lastSession && settings.autoSave) saveSession(S.lastSession);
   $('#summary').classList.remove('hidden');
   $('#bPause').disabled = true; $('#bEnd').disabled = true; $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act();
 }
@@ -1268,7 +1346,10 @@ function frame(t){
     if (S.speed > 0.3){
       S.moving += dt; S.dist += S.speed/3.6*dt;
       for (const p of S.pacers){ const v = pacerSpeed(p); p.dist = Math.min(S.route.length, p.dist + v*dt); p.ph += dt*(2.6 + v*3.6*0.05)*Math.PI; }
-      if (Math.floor(S.moving) > S.lastRec){ S.lastRec = Math.floor(S.moving); S.ghostRec.push([S.lastRec, Math.round(S.dist)]); }
+      if (Math.floor(S.moving) > S.lastRec){ S.lastRec = Math.floor(S.moving); S.ghostRec.push([S.lastRec, Math.round(S.dist)]);
+        if (!S.track.length) S.t0 = Date.now() - S.lastRec*1000;
+        const ride = isRide(), hr = HRM.hr ?? TM.hr;
+        S.track.push([S.lastRec, Math.round(S.dist*10)/10, Math.round(elevAt(S.dist)*10)/10, ride ? Math.round(ridePower()) : null, ride ? Math.round(rideCadence() || 0) : null, hr || null]); }
     }
     const e = elevAt(S.dist); if (e > S.lastElev) S.elevGain += e - S.lastElev; S.lastElev = e;
     if (S.dist >= S.route.length){ S.dist = S.route.length; finishRun(true); }
@@ -1313,7 +1394,7 @@ function bindSettings(){
     else { el.value = settings[key]; el.oninput = () => { settings[key] = num ? (parseFloat(el.value) || 0) : el.value; saveSettings(); onSettingsChanged(); }; } };
   bind('#sDiff', 'difficulty', true); bind('#sMax', 'maxInc', true); bind('#sMin', 'minInc', true); bind('#sStep', 'step', true);
   bind('#sLook', 'lookahead', true); bind('#sAppStart', 'appStart'); bind('#sP1', 'pacer1'); bind('#sP1v', 'pace1');
-  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sRace', 'raceGhost'); bind('#sGpxTheme', 'gpxTheme'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
+  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sRace', 'raceGhost'); bind('#sAutoSave', 'autoSave'); bind('#sGpxTheme', 'gpxTheme'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
   bind('#sR1', 'rpacer1'); bind('#sR1v', 'rw1'); bind('#sR2', 'rpacer2'); bind('#sR2v', 'rw2');
   onSettingsChanged();
 }
@@ -1407,6 +1488,7 @@ function closeApp(){
   setTimeout(() => toast("Your browser won't let a web page close its own tab. Close it with the ✕ on the tab. The installed app closes with this button.", 7000), 400);
 }
 $('#bClose').onclick = closeApp;
+renderHistory();
 document.querySelectorAll('.sbtn').forEach(b => b.onclick = () => { if (S.phase === 'run' || S.phase === 'countdown') return toast('End the current session before switching.');
   settings.sport = b.dataset.s; saveSettings(); applySport(); });
 $('#pLog').onclick = () => $('#log').classList.toggle('hidden');
@@ -1418,6 +1500,8 @@ $('#bEnd').onclick = () => finishRun(false);
 $('#bStop').onclick = () => { stopBelt(); if (S.phase === 'run' && !S.paused) togglePause(); };
 $('#sUp').onclick = () => nudgeSpeed(0.5); $('#sDn').onclick = () => nudgeSpeed(-0.5);
 $('#iUp').onclick = () => nudgeBias(0.5); $('#iDn').onclick = () => nudgeBias(-0.5);
+$('#bSave').onclick = async () => { if (!S.lastSession) return; await saveSession(S.lastSession); };
+$('#bTcx').onclick = () => { if (S.lastSession) downloadTCX(S.lastSession); };
 $('#bAgain').onclick = () => { $('#summary').classList.add('hidden'); startRun(); };
 $('#bOther').onclick = () => { $('#summary').classList.add('hidden'); resetRun(); openSetup(); };
 window.addEventListener('keydown', e => {
