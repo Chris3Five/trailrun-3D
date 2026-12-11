@@ -48,7 +48,7 @@ const THEMES = {
 };
 
 const W3 = {ready:false, failed:false, tiles:new Map(), chunks:new Map(), key:null, camH:null, models:{}, tex:{}, sky:{}, time:{value:0}, beacons:[]};
-window.TR3 = {get ready(){ return W3.ready; }, get failed(){ return W3.failed; }, render, progress:0};
+window.TR3 = {get ready(){ return W3.ready; }, get failed(){ return W3.failed; }, get path(){ return W3.path; }, render, progress:0};
 
 /* ---------------- helpers ---------------- */
 const sstep = (a, b, x) => { const t = clamp((x - a)/(b - a), 0, 1); return t*t*(3 - 2*t); };
@@ -238,11 +238,49 @@ function makeHouseGeo(){
 }
 
 /* ---------------- route path ---------------- */
+// Imported tracks are laid out from their real map positions. Where a course comes back along the same road
+// (an out-and-back), the return leg is laid beside the outbound leg as the other carriageway, keeping left.
+function realPath(r, nr, X, Y, Z, Hd, npre){
+  const xy = r.xy, m = xy.length/2, st = r.step, RW = W3.th.roadW, off = 2*RW + 1.9;
+  const px = new Float32Array(nr), pz = new Float32Array(nr);
+  for (let i = 0; i < nr; i++){ const f = Math.min(i*SP/st, m - 1.001), a = Math.floor(f), u = f - a;
+    px[i] = xy[2*a] + (xy[2*a + 2] - xy[2*a])*u; pz[i] = xy[2*a + 1] + (xy[2*a + 3] - xy[2*a + 1])*u; }
+  const sm = (a, rad) => { const o = new Float32Array(a.length); let acc = 0, lo = 0, hi = -1;
+    for (let i = 0; i < a.length; i++){ const L = Math.max(0, i - rad), H = Math.min(a.length - 1, i + rad);
+      while (hi < H) acc += a[++hi]; while (lo < L) acc -= a[lo++]; o[i] = acc/(hi - lo + 1); } return o; };
+  const sx = sm(px, 4), sz = sm(pz, 4), tx = new Float32Array(nr), tz = new Float32Array(nr);
+  for (let i = 0; i < nr; i++){ const a = Math.max(0, i - 3), b = Math.min(nr - 1, i + 3), dx = sx[b] - sx[a], dz = sz[b] - sz[a], l = Math.hypot(dx, dz) || 1; tx[i] = dx/l; tz[i] = dz/l; }
+  const G = 30, grid = new Map(), key = (x, z) => Math.floor(x/G)*CK + Math.floor(z/G);
+  const dX = new Float32Array(nr), dZ = new Float32Array(nr), dY = new Float32Array(nr), hit = new Uint8Array(nr);
+  const y0 = new Float32Array(nr); for (let i = 0; i < nr; i++) y0[i] = elevAt(i*SP)*VEX;
+  for (let i = 0; i < nr; i++){
+    const j0 = i - 40; if (j0 > 0){ const k = key(sx[j0], sz[j0]); let L = grid.get(k); if (!L) grid.set(k, L = []); L.push(j0); }
+    let best = 30*30, bj = -1; const cx = Math.floor(sx[i]/G), cz = Math.floor(sz[i]/G);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++){ const L = grid.get((cx + a)*CK + cz + b); if (!L) continue;
+      for (const j of L){ if (tx[i]*tx[j] + tz[i]*tz[j] > -0.7) continue; const d2 = (sx[j] - sx[i])**2 + (sz[j] - sz[i])**2; if (d2 < best){ best = d2; bj = j; } } }
+    if (bj < 0) continue;
+    const ox = sx[bj] + dX[bj], oz = sz[bj] + dZ[bj];   // where that earlier leg was laid
+    hit[i] = 1; dX[i] = ox + tz[i]*off - sx[i]; dZ[i] = oz - tx[i]*off - sz[i]; dY[i] = (y0[bj] + dY[bj]) - y0[i];
+  }
+  // ease the shift in and out where the two legs join and split
+  const w = sm(Float32Array.from(hit), 40), fx = sm(dX, 40), fz = sm(dZ, 40), fy = sm(dY, 40);
+  for (let i = 0; i < nr; i++){ const k = hit[i] ? 1 : 0, q = k ? 1 : w[i];
+    const ddx = k ? dX[i]*0.6 + fx[i]*0.4/Math.max(w[i], 0.05) : fx[i], ddz = k ? dZ[i]*0.6 + fz[i]*0.4/Math.max(w[i], 0.05) : fz[i];
+    X[npre + i] = sx[i] + ddx*(k ? 1 : Math.min(1, q*2)); Z[npre + i] = sz[i] + ddz*(k ? 1 : Math.min(1, q*2)); Y[npre + i] = y0[i] + (k ? dY[i] : fy[i]); }
+  const fX = sm(X.subarray(npre, npre + nr), 5), fZ = sm(Z.subarray(npre, npre + nr), 5);
+  for (let i = 0; i < nr; i++){ X[npre + i] = fX[i]; Z[npre + i] = fZ[i]; }
+  let prev = 0;
+  for (let i = 0; i < nr; i++){ const a = Math.max(0, i - 2), b = Math.min(nr - 1, i + 2); let h = Math.atan2(X[npre + b] - X[npre + a], Z[npre + b] - Z[npre + a]);
+    if (i){ while (h - prev > Math.PI) h -= 2*Math.PI; while (h - prev < -Math.PI) h += 2*Math.PI; } Hd[npre + i] = prev = h; }
+  const hs = sm(Hd.subarray(npre, npre + nr), 3); for (let i = 0; i < nr; i++) Hd[npre + i] = hs[i];
+}
 function buildPath(r){
   const nr = Math.floor(r.length/SP) + 1, npre = PRE/SP, npost = POST/SP, n = npre + nr + npost;
   const X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n), Hd = new Float32Array(n);
   let x = 0, z = 0, h = 0, sumY = 0, minY = Infinity, maxY = -Infinity;
-  for (let i = 0; i < nr; i++){ const k = npre + i, d = i*SP; X[k] = x; Z[k] = z; Y[k] = elevAt(d)*VEX; Hd[k] = h; sumY += Y[k]; minY = Math.min(minY, Y[k]); maxY = Math.max(maxY, Y[k]);
+  if (r.xy && r.xy.length >= 4){ realPath(r, nr, X, Y, Z, Hd, npre);
+    for (let i = 0; i < nr; i++){ const y = Y[npre + i]; sumY += y; minY = Math.min(minY, y); maxY = Math.max(maxY, y); } }
+  else for (let i = 0; i < nr; i++){ const k = npre + i, d = i*SP; X[k] = x; Z[k] = z; Y[k] = elevAt(d)*VEX; Hd[k] = h; sumY += Y[k]; minY = Math.min(minY, Y[k]); maxY = Math.max(maxY, Y[k]);
     h -= arrAt(r.curv, d + SP/2)*SP; x += Math.sin(h)*SP; z += Math.cos(h)*SP; }
   const h0 = Hd[npre]; for (let i = 1; i <= npre; i++){ const k = npre - i; X[k] = X[npre] - Math.sin(h0)*SP*i; Z[k] = Z[npre] - Math.cos(h0)*SP*i; Y[k] = Y[npre]; Hd[k] = h0; }
   const ke = npre + nr - 1, he = Hd[ke]; for (let i = 1; i <= npost; i++){ const k = ke + i; X[k] = X[ke] + Math.sin(he)*SP*i; Z[k] = Z[ke] + Math.cos(he)*SP*i; Y[k] = Y[ke]; Hd[k] = he; }
@@ -488,7 +526,7 @@ function applySky(){
 }
 function rebuildWorld(Q){
   for (const t of W3.tiles.values()) freeObj(t.group); W3.tiles.clear();
-  for (const c of W3.chunks.values()) if (c) freeObj(c.group); W3.chunks.clear();
+  for (const c of W3.chunks.values()) if (c) freeObj(c.group); W3.chunks.clear(); W3.nearKey = null; W3.nearChunks = new Set();
   if (W3.seaMesh){ W3.seaMesh.removeFromParent(); W3.seaMesh.geometry.dispose(); W3.seaMesh = null; }
   W3.th = THEMES[S.route.theme] || THEMES.country;
   W3.path = buildPath(S.route); W3.sea = W3.path.minY - 2.5;
@@ -502,7 +540,7 @@ function rebuildWorld(Q){
   const sm = Q.shadow; W3.sun.castShadow = sm > 0;
   if (sm && W3.sun.shadow.mapSize.x !== sm){ W3.sun.shadow.mapSize.set(sm, sm); if (W3.sun.shadow.map){ W3.sun.shadow.map.dispose(); W3.sun.shadow.map = null; } }
   setupComposer(Q);
-  W3.key = S.route.id + '|' + settings.quality + '|' + settings.sky; W3.camH = null; W3.fresh = true;
+  W3.key = S.route.id + '|' + settings.quality + '|' + settings.sky + '|' + S.route.theme; W3.camH = null; W3.fresh = true;
 }
 function setupComposer(Q){
   const r = W3.renderer;
@@ -585,14 +623,14 @@ async function init(){
 /* ---------------- per frame ---------------- */
 function render(t, dt){
   const Q = QUALITY[settings.quality] || QUALITY.balanced, r = S.route, R = W3.renderer;
-  if (W3.key !== r.id + '|' + settings.quality + '|' + settings.sky) rebuildWorld(Q);
+  if (W3.key !== r.id + '|' + settings.quality + '|' + settings.sky + '|' + r.theme) rebuildWorld(Q);
   W3.time.value = t/1000;
   // size
   const cv = R.domElement, dpr = Math.min(window.devicePixelRatio || 1, Q.dpr), w = cv.clientWidth, h = cv.clientHeight;
   if (W3.compSize !== `${w}x${h}x${dpr}`){ R.setPixelRatio(dpr); R.setSize(w, h, false); W3.composer.setPixelRatio(dpr); W3.composer.setSize(w, h);
     W3.camera.aspect = w/h; W3.camera.updateProjectionMatrix(); W3.compSize = `${w}x${h}x${dpr}`; }
   // camera: the runner's eyes
-  const th = W3.th, RW = th.roadW, ride = settings.sport === 'ride', lane = th.road === 'gravel' ? 0 : RW*(ride ? 0.55 : 0.45);
+  const th = W3.th, RW = th.roadW, ride = settings.sport === 'ride', lane = th.road === 'gravel' ? 0 : -RW*(ride ? 0.55 : 0.45);   // keep left
   const rp = pathPos(S.dist, lane), ahead = pathAt(S.dist + (ride ? 10 : 6));
   W3.camH = W3.camH == null ? ahead.h : W3.camH + angDiff(ahead.h, W3.camH)*(1 - Math.exp(-dt*(ride ? 3 : 2.5)));
   const moving = S.speed > 0.3, cam = W3.camera;
@@ -624,7 +662,14 @@ function render(t, dt){
   for (const tl of W3.tiles.values()) tl.smallG.visible = Math.hypot(tl.cx - cam.position.x, tl.cz - cam.position.z) < Q.grassDist + TILE*0.7;
   const c0 = Math.floor((S.dist - 120)/CHUNK), c1 = Math.floor((S.dist + Q.view)/CHUNK);
   for (let c = c0; c <= c1; c++) if (!W3.chunks.has(c)) W3.chunks.set(c, buildChunk(c));
-  for (const [c, ch] of W3.chunks) if (c < c0 - 1 || c > c1 + 1){ if (ch) freeObj(ch.group); W3.chunks.delete(c); }
+  // other parts of the route that pass close by (the other side of an out-and-back, a loop that comes back)
+  const ccx = Math.floor(cam.position.x/CELL), ccz = Math.floor(cam.position.z/CELL), ck = ccx*CK + ccz;
+  if (W3.nearKey !== ck){ W3.nearKey = ck; const near = new Set(), P = W3.path, R = 8, last = Math.floor((S.route.length + POST - 2*SP)/CHUNK);
+    for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++){ if (a*a + b*b > R*R) continue; const L = P.cells.get((ccx + a)*CK + ccz + b); if (!L) continue;
+      for (let m = 0; m < L.length; m++){ const c = Math.floor((L[m] - P.npre)*SP/CHUNK); if (c >= -2 && c <= last) near.add(c); } }
+    W3.nearChunks = near; }
+  for (const c of W3.nearChunks) if (!W3.chunks.has(c)) W3.chunks.set(c, buildChunk(c));
+  for (const [c, ch] of W3.chunks) if ((c < c0 - 1 || c > c1 + 1) && !W3.nearChunks.has(c)){ if (ch) freeObj(ch.group); W3.chunks.delete(c); }
   // sun & shadows follow the runner
   const focus = new THREE.Vector3(cam.position.x + fw[0]*40, rp.y, cam.position.z + fw[1]*40);
   W3.sun.target.position.copy(focus); W3.sun.position.copy(focus).addScaledVector(W3.sunDir, 350);
@@ -633,6 +678,7 @@ function render(t, dt){
   if (S.phase !== 'setup'){
     S.pacers.forEach((p, i) => marks.push({d:p.dist, lat:lane + (i ? 0.9 : -0.9), col:p.rgb, label:p.name}));
     const gd = ghostDist(); if (gd != null) marks.push({d:gd, lat:lane, col:[235, 238, 245], label:'Best'});
+    const rd = raceDist(); if (rd != null) marks.push({d:rd, lat:lane - 0.5, col:[255, 196, 61], label:'Race day ' + fmtTime(S.race.time)});
   }
   while (W3.beacons.length < marks.length){ const m = new THREE.Mesh(W3.beaconGeo, new THREE.MeshStandardMaterial({emissiveIntensity:1.4, roughness:0.4})); W3.scene.add(m); W3.beacons.push(m); }
   W3.labels = [];

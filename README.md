@@ -83,3 +83,12 @@ Trainers that only report power (with no FTMS support) still connect, but the hi
 - Three.js, MIT licence (`vendor/three/LICENSE`).
 - Textures and skies from Poly Haven (polyhaven.com), CC0.
 - Ultimate Nature Pack by Quaternius (quaternius.com), CC0.
+
+## Chase your race-day self
+Import a recorded race or ride (GPX from Strava or Garmin Connect) under **Route & settings → Import GPX**.
+If the file has timestamps, TrailRun keeps your race-day timing on this device and puts a gold **Race day** marker on the road.
+It rides exactly as you did on the day, with the live gap ahead or behind shown on screen.
+At the end of the ride you get a split-by-split table comparing today against race day.
+
+Imported courses are laid out from their real map positions. Where a course comes back along the same road, the return leg appears as the other carriageway beside you. Traffic keeps left.
+You can choose the scenery for imported routes in settings, and turn the race-day marker off there too.

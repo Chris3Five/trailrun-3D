@@ -1,7 +1,7 @@
 // TrailRun service worker: lets the installed app open without internet.
 // It tries the network first (so updates you upload show up) and saves every file it loads,
 // so after one full visit online, the app, the 3D world and its textures all work offline.
-const CACHE = 'trailrun-v4';
+const CACHE = 'trailrun-v5';
 const FILES = ['./', './index.html', './world3d.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
   './vendor/three/build/three.module.js', './vendor/three/build/three.core.js'];
 

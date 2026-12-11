@@ -93,6 +93,13 @@ details p,details li{color:#c6d2dd;font-size:13px}
 .countdown{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:170px;font-weight:900;pointer-events:none;text-shadow:0 8px 40px rgba(0,0,0,.55);z-index:8}
 .toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#1d2935;border:1px solid var(--line);border-radius:12px;padding:10px 16px;max-width:min(560px,92vw);z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .hidden{display:none}
+.splits{margin:4px 0 8px}
+.splits table{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums;font-size:14px}
+.splits th,.splits td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line)}
+.splits th:first-child,.splits td:first-child{text-align:left}
+.splits th{color:var(--mute);font-weight:600;font-size:12px}
+.splits td.up{color:var(--acc2);font-weight:700}.splits td.down{color:#ff8a96;font-weight:700}
+#summary .card{max-height:92vh;overflow:auto}
 .sport{display:flex;gap:8px;margin:0 0 16px}
 .sbtn{flex:1;padding:12px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-weight:700;font-size:15px}
 .sbtn.on{background:var(--acc);border-color:var(--acc);color:#1d0e04}
@@ -191,6 +198,7 @@ body:not(.ride) .ride-only{display:none !important}
         <span>Starts the incline motor early so it meets the hill on time.</span></label>
       <label class="f">Graphics<select id="sGfx"><option value="high">High: shadows, ambient occlusion, dense grass</option><option value="balanced">Balanced</option><option value="low">Low: for older laptops</option><option value="2d">Classic 2D view</option></select>
         <span>Lower this if the picture stutters.</span></label>
+      <label class="f">Scenery for imported routes<select id="sGpxTheme"><option value="country">Farmland and forest</option><option value="alpine">Mountains and pines</option><option value="coast">Coast</option><option value="park">Park</option></select></label>
       <label class="f">Sky<select id="sSky"><option value="day">Clear day</option><option value="golden">Hazy golden hour</option></select></label>
       <label class="f ride-only">Your weight (kg)<input type="number" id="sKg" min="30" max="180" step="1">
         <span>Used to work out your speed from your power, like outdoors.</span></label>
@@ -206,6 +214,7 @@ body:not(.ride) .ride-only{display:none !important}
       <label class="f check inline ride-only"><input type="checkbox" id="sR2"> Rider at <input type="text" id="sR2v" placeholder="250"> watts</label>
       <label class="f check inline run-only"><input type="checkbox" id="sP1"> Pacer at <input type="text" id="sP1v" placeholder="6:00"> /km</label>
       <label class="f check inline run-only"><input type="checkbox" id="sP2"> Pacer at <input type="text" id="sP2v" placeholder="5:15"> /km</label>
+      <label class="f check"><input type="checkbox" id="sRace"> <span>Chase my race-day self (imported race files)</span></label>
       <label class="f check"><input type="checkbox" id="sGhost"> <span>Race my best <span id="ghostWord">run</span> on this route (ghost)</span></label>
     </div>
 
@@ -251,7 +260,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* ------------------------------------------------------------------ settings */
 const DEFAULTS = {difficulty:100, minInc:0, maxInc:12, step:0.5, lookahead:3, smooth:40, appStart:false,
   pacer1:true, pace1:'6:00', pacer2:false, pace2:'5:15', ghost:true, routeId:'rolling', quality:'balanced', sky:'day',
-  sport:'run', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
+  sport:'run', raceGhost:true, gpxTheme:'country', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
 const settings = {...DEFAULTS};
 try { Object.assign(settings, JSON.parse(localStorage.getItem('trailrun-settings') || '{}')); } catch (e) {}
 function saveSettings(){ try { localStorage.setItem('trailrun-settings', JSON.stringify(settings)); } catch (e) {} }
@@ -314,7 +323,7 @@ for (const [id, A, lam, A2, lam2, sd] of [['coast', 0.6, 700, 0.15, 180, 0.2], [
   const i = ROUTES.findIndex(r => r.id === id), r = ROUTES[i];
   ROUTES[i] = finishRoute(r.id, r.name, r.desc, r.elev, curvWave((r.elev.length - 1)*10, A, lam, A2, lam2, sd), r.theme);
 }
-try { const g = JSON.parse(localStorage.getItem('trailrun-gpx') || 'null'); if (g && g.elev) ROUTES.push(finishRoute(g.id, g.name, g.desc, g.elev, g.curv, 'country')); } catch (e) {}
+try { const g = JSON.parse(localStorage.getItem('trailrun-gpx') || 'null'); if (g && g.elev) { const gr = finishRoute(g.id, g.name, g.desc, g.elev, g.curv, g.theme || 'country'); if (g.xy) gr.xy = g.xy; ROUTES.push(gr); } } catch (e) {}
 
 function parseGPX(text, fname){
   const doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -328,7 +337,8 @@ function parseGPX(text, fname){
     if (prev){ const dLat = (lat - prev.lat)*rad, dLon = (lon - prev.lon)*rad;
       const a = Math.sin(dLat/2)**2 + Math.cos(lat*rad)*Math.cos(prev.lat*rad)*Math.sin(dLon/2)**2;
       cum += 2*R*Math.asin(Math.min(1, Math.sqrt(a))); }
-    raw.push({d:cum, e:ele, lat, lon}); prev = {lat, lon};
+    const te = p.getElementsByTagName('time')[0], hre = p.getElementsByTagNameNS('*', 'hr')[0];
+    raw.push({d:cum, e:ele, lat, lon, t:te ? Date.parse(te.textContent) : NaN, hr:hre ? +hre.textContent : null}); prev = {lat, lon};
   }
   if (cum < 200) throw new Error('That track is shorter than 200 m.');
   let last = (raw.find(r => !isNaN(r.e)) || {e:0}).e;
@@ -348,9 +358,22 @@ function parseGPX(text, fname){
   brg.push(brg.length ? brg[brg.length - 1] : 0);
   const curv = [0];
   for (let i = 1; i < brg.length; i++){ let a = brg[i] - brg[i-1]; a = Math.atan2(Math.sin(a), Math.cos(a)); curv.push(clamp(a/10, -0.06, 0.06)); }
+  // real map layout in metres (x is mirrored east so the 3D world turns the same way as the road)
+  const cl = Math.cos(lats[0]*rad), xy = [];
+  for (let i = 0; i < lats.length; i++) xy.push(Math.round(-(lons[i] - lons[0])*rad*R*cl*10)/10, Math.round((lats[i] - lats[0])*rad*R*10)/10);
   const nm = doc.getElementsByTagName('name')[0];
   const name = (nm && nm.textContent.trim()) || fname.replace(/\.gpx$/i, '');
-  return finishRoute('gpx:' + name, name, 'Imported from ' + fname, smoothArr(elev, 4), smoothArr(curv, 3), 'country');
+  // a recorded race or ride: keep when you were where, so you can chase your race-day self
+  let race = null;
+  const timed = raw.filter(r => !isNaN(r.t));
+  if (timed.length > raw.length*0.8 && timed[timed.length - 1].t > timed[0].t){
+    const t0 = timed[0].t, rec = [];
+    for (const r of timed){ const s = (r.t - t0)/1000; if (!rec.length || s - rec[rec.length - 1][0] >= 1) rec.push([Math.round(s*10)/10, Math.round(r.d*10)/10, r.hr]); }
+    race = {date:new Date(t0).toISOString(), time:rec[rec.length - 1][0], rec, name};
+  }
+  const when = race ? ` · your race: ${fmtTime(race.time)} on ${new Date(race.date).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'})}` : '';
+  const r = finishRoute('gpx:' + name, name, 'Imported from ' + fname + when, smoothArr(elev, 4), smoothArr(curv, 3), settings.gpxTheme || 'country');
+  r.race = race; r.xy = xy; return r;
 }
 
 /* ------------------------------------------------------------------ state */
@@ -618,6 +641,21 @@ function buildPacers(){
 }
 function pacerSpeed(p){ const g = gradeAt(p.dist); if (p.watts) return steadySpeed(p.watts, g); const f = g > 0 ? 1 + 0.033*g : Math.max(0.88, 1 + 0.018*g); return (1000 / p.pace) / f; }
 function ghostKey(){ return 'trailrun-ghost-' + (isRide() ? 'ride-' : '') + S.route.id; }
+function raceKey(){ return 'trailrun-race-' + S.route.id; }
+function loadRace(){ try { return JSON.parse(localStorage.getItem(raceKey()) || 'null'); } catch (e) { return null; } }
+function recAt(rec, t){   // rec: [[seconds, metres, hr?], ...] -> where you were at time t
+  if (!rec || !rec.length) return null; const L = rec.length - 1;
+  if (t <= rec[0][0]) return {d:rec[0][1], hr:rec[0][2]}; if (t >= rec[L][0]) return {d:rec[L][1], hr:rec[L][2]};
+  let lo = 0, hi = L; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (rec[m][0] <= t) lo = m; else hi = m; }
+  const a = rec[lo], b = rec[hi], f = (t - a[0])/(b[0] - a[0]);
+  return {d:a[1] + (b[1] - a[1])*f, hr:a[2] != null && b[2] != null ? Math.round(a[2] + (b[2] - a[2])*f) : null};
+}
+function timeAtDist(rec, d){   // the inverse: when you reached distance d
+  if (!rec || !rec.length || d > rec[rec.length - 1][1]) return null; if (d <= rec[0][1]) return rec[0][0];
+  let lo = 0, hi = rec.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (rec[m][1] <= d) lo = m; else hi = m; }
+  const a = rec[lo], b = rec[hi]; return b[1] > a[1] ? a[0] + (b[0] - a[0])*(d - a[1])/(b[1] - a[1]) : a[0];
+}
+function raceDist(){ const r = S.race && recAt(S.race.rec, S.moving); return r ? Math.min(r.d, S.route.length) : null; }
 function loadGhost(){ try { return JSON.parse(localStorage.getItem(ghostKey()) || 'null'); } catch (e) { return null; } }
 function ghostDist(){
   const g = S.ghost; if (!g || !g.rec.length) return null; const r = g.rec, t = S.moving;
@@ -634,13 +672,13 @@ function selectRoute(id){
 }
 function resetRun(){
   Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
-  S.pacers = buildPacers(); S.ghost = null; SIM.incline = 0;
+  S.pacers = buildPacers(); S.ghost = null; S.race = null; SIM.incline = 0;
   $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act(); $('#bPause').disabled = true; $('#bEnd').disabled = true;
 }
 let wakeLock = null;
 async function startRun(){
   closeSetup(); resetRun();
-  S.ghost = settings.ghost ? loadGhost() : null;
+  S.ghost = settings.ghost ? loadGhost() : null; S.race = settings.raceGhost !== false ? loadRace() : null;
   if (TM.mode === 'none') toast(`No ${devWord()} connected. Connect one, or turn on ${isRide() ? 'Demo' : 'Manual'} mode, to start moving.`, 6000);
   S.phase = 'countdown'; $('#bStart').disabled = true;
   const cd = $('#countdown'); cd.classList.remove('hidden');
@@ -672,7 +710,23 @@ function finishRun(completed){
   : [['Distance', (S.dist/1000).toFixed(2), 'km'], ['Time', fmtTime(S.moving), ''],
     ['Avg pace', fmtPace(S.dist > 10 ? S.moving/(S.dist/1000) : 0), '/km'], ['Climbed', Math.round(S.elevGain), 'm'],
     ['Avg HR', S.hrN ? Math.round(S.hrSum/S.hrN) : '--', 'bpm']];
+  const oldSplits = $('#splits'); if (oldSplits) oldSplits.remove();
   $('#sumStats').innerHTML = tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`).join('');
+  if (S.race && S.ghostRec.length > 2){
+    const step = S.route.length >= 40000 ? 10000 : S.route.length >= 15000 ? 5000 : 1000, rows = [];
+    const marks = []; for (let k = step; k < S.route.length - 300; k += step) marks.push(k);
+    if (completed) marks.push(Math.min(S.route.length, S.race.rec[S.race.rec.length - 1][1], S.ghostRec[S.ghostRec.length - 1][1]) - 1);
+    let pk = 0;
+    for (const k of marks){
+      if (k > S.dist + 1) break;
+      const raceT = timeAtDist(S.race.rec, k), youT = timeAtDist(S.ghostRec, k); if (raceT == null || youT == null) break;
+      const prevR = pk ? timeAtDist(S.race.rec, pk) : 0, prevY = pk ? timeAtDist(S.ghostRec, pk) : 0, gap = youT - raceT, lbl = k % step ? 'Finish' : (k/1000) + ' km'; pk = k;
+      rows.push(`<tr><td>${lbl}</td><td>${fmtTime(raceT - prevR)}</td><td>${fmtTime(youT - prevY)}</td><td class="${gap <= 0 ? 'up' : 'down'}">${gap <= 0 ? '−' : '+'}${fmtTime(Math.abs(gap))}</td></tr>`);
+    }
+    if (rows.length) $('#sumStats').insertAdjacentHTML('afterend', `<div class="splits" id="splits"><div class="k">Split by split against your race day (${fmtTime(S.race.time)})</div>
+      <table><tr><th>Split</th><th>Race day</th><th>Today</th><th>Gap</th></tr>${rows.join('')}</table></div>`);
+    if (completed) $('#sumSub').textContent += ` · race day ${fmtTime(S.race.time)}, today ${fmtTime(S.moving)} (${S.moving <= S.race.time ? '−' : '+'}${fmtTime(Math.abs(S.moving - S.race.time))})`;
+  }
   $('#summary').classList.remove('hidden');
   $('#bPause').disabled = true; $('#bEnd').disabled = true; $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act();
 }
@@ -713,7 +767,8 @@ function updateHUD(){
     const txt = Math.abs(m) < 3 ? 'level' : `${Math.round(Math.abs(m))} m ${m > 0 ? 'ahead' : 'behind'} · ${Math.round(Math.abs(m)/v)}s`;
     rows.push(`<div class="pac"><i style="background:${color}"></i><span>${name}</span><span>${txt}</span></div>`); };
   if (S.phase !== 'setup'){ for (const p of S.pacers) gap(p.dist, p.name, p.color);
-    const gd = ghostDist(); if (gd != null) gap(gd, 'Best: ' + fmtTime(S.ghost.time), 'rgba(255,255,255,.7)'); }
+    const gd = ghostDist(); if (gd != null) gap(gd, 'Best: ' + fmtTime(S.ghost.time), 'rgba(255,255,255,.7)');
+    const rd = raceDist(); if (rd != null) gap(rd, 'Race day ' + fmtTime(S.race.time), '#ffc43d'); }
   $('#pacers').innerHTML = rows.join('');
   if (hr && S.phase === 'run' && !S.paused){ S.hrSum += hr; S.hrN++; }
 }
@@ -950,6 +1005,7 @@ function drawScene(t){
   const runners = [];
   if (S.phase !== 'setup'){
     const gd = ghostDist(); if (gd != null) runners.push({d:gd, lat:lane + 0.25, rgb:[235, 238, 245], alpha:.4, label:'Best', ph:S.legPhase + 1});
+    const rd = raceDist(); if (rd != null) runners.push({d:rd, lat:lane - 0.4, rgb:[255, 196, 61], alpha:.9, label:'Race day', ph:S.legPhase + 2});
     S.pacers.forEach((p, i) => runners.push({d:p.dist, lat:lane + (i ? 0.75 : -0.75), rgb:p.rgb, alpha:1, label:p.name, ph:p.ph}));
   }
   if (self) runners.push({d:S.dist, lat:lane, rgb:[255, 122, 61], alpha:1, label:null, ph:S.legPhase, self:true});
@@ -1186,7 +1242,8 @@ function drawProfile(){
   const kmStep = r.length > 20000 ? 5000 : r.length > 8000 ? 2000 : 1000;
   for (let m = kmStep; m < r.length; m += kmStep) ctx.fillText(m/1000 + 'k', xOf(m), 11);
   const dot = (d, c, rad) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(xOf(Math.min(d, r.length)), yOf(elevOf(r, d)), rad, 0, Math.PI*2); ctx.fill(); };
-  if (S.phase !== 'setup'){ const gd = ghostDist(); if (gd != null) dot(gd, 'rgba(255,255,255,.8)', 4); for (const p of S.pacers) dot(p.dist, p.color, 4); }
+  if (S.phase !== 'setup'){ const gd = ghostDist(); if (gd != null) dot(gd, 'rgba(255,255,255,.8)', 4); for (const p of S.pacers) dot(p.dist, p.color, 4);
+    const rd = raceDist(); if (rd != null) dot(rd, '#ffc43d', 5); }
   ctx.strokeStyle = '#ff7a3d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(xOf(S.dist), 14); ctx.lineTo(xOf(S.dist), PH); ctx.stroke();
   dot(S.dist, '#ff7a3d', 6);
 }
@@ -1239,8 +1296,11 @@ $('#gpxFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try { const r = parseGPX(await f.text(), f.name);
     const i = ROUTES.findIndex(x => x.id.startsWith('gpx:')); if (i >= 0) ROUTES.splice(i, 1); ROUTES.push(r);
-    try { localStorage.setItem('trailrun-gpx', JSON.stringify({id:r.id, name:r.name, desc:r.desc, elev:r.elev.map(v => Math.round(v*10)/10), curv:r.curv.map(v => Math.round(v*1e5)/1e5)})); } catch (err) {}
-    renderRoutes(); selectRoute(r.id); toast(`Loaded "${r.name}": ${(r.length/1000).toFixed(1)} km, ${Math.round(r.climb)} m of climbing.`);
+    try { localStorage.setItem('trailrun-gpx', JSON.stringify({id:r.id, name:r.name, desc:r.desc, theme:r.theme, xy:r.xy, elev:r.elev.map(v => Math.round(v*10)/10), curv:r.curv.map(v => Math.round(v*1e5)/1e5)})); } catch (err) {}
+    if (r.race){ try { localStorage.setItem('trailrun-race-' + r.id, JSON.stringify(r.race)); } catch (err) { toast("This race is too long to save its timings on this device.", 6000); } }
+    renderRoutes(); selectRoute(r.id);
+    toast(r.race ? `Loaded "${r.name}": ${(r.length/1000).toFixed(1)} km, ${Math.round(r.climb)} m of climbing. Your race time was ${fmtTime(r.race.time)}: start a ${act()} to chase your race-day self.`
+                 : `Loaded "${r.name}": ${(r.length/1000).toFixed(1)} km, ${Math.round(r.climb)} m of climbing.`, 8000);
   } catch (err) { toast(err.message, 6000); }
   e.target.value = '';
 };
@@ -1250,11 +1310,15 @@ function bindSettings(){
     else { el.value = settings[key]; el.oninput = () => { settings[key] = num ? (parseFloat(el.value) || 0) : el.value; saveSettings(); onSettingsChanged(); }; } };
   bind('#sDiff', 'difficulty', true); bind('#sMax', 'maxInc', true); bind('#sMin', 'minInc', true); bind('#sStep', 'step', true);
   bind('#sLook', 'lookahead', true); bind('#sAppStart', 'appStart'); bind('#sP1', 'pacer1'); bind('#sP1v', 'pace1');
-  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
+  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sRace', 'raceGhost'); bind('#sGpxTheme', 'gpxTheme'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
   bind('#sR1', 'rpacer1'); bind('#sR1v', 'rw1'); bind('#sR2', 'rpacer2'); bind('#sR2v', 'rw2');
   onSettingsChanged();
 }
 function onSettingsChanged(){
+  if (S.route && S.route.id.startsWith('gpx:') && S.route.theme !== settings.gpxTheme){   // re-dress the imported route in the chosen scenery
+    S.route.theme = settings.gpxTheme;
+    try { const g = JSON.parse(localStorage.getItem('trailrun-gpx') || 'null'); if (g && g.id === S.route.id){ g.theme = settings.gpxTheme; localStorage.setItem('trailrun-gpx', JSON.stringify(g)); } } catch (e) {}
+  }
   $('#diffVal').textContent = settings.difficulty + '%'; if (!(settings.riderKg >= 30)) settings.riderKg = 75; TM.lastSent = null;
   if (settings.step < 0.1) settings.step = 0.1;
   if (S.phase === 'setup') S.pacers = buildPacers();
