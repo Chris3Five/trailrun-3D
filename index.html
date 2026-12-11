@@ -105,6 +105,7 @@ details p,details li{color:#c6d2dd;font-size:13px}
 .splits th{color:var(--mute);font-weight:600;font-size:12px}
 .splits td.up{color:var(--acc2);font-weight:700}.splits td.down{color:#ff8a96;font-weight:700}
 #summary .card{max-height:92vh;overflow:auto}
+#summary .foot .btn:disabled{opacity:.4;cursor:default}
 .sport{display:flex;gap:8px;margin:0 0 16px}
 .sbtn{flex:1;padding:12px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-weight:700;font-size:15px}
 .sbtn.on{background:var(--acc);border-color:var(--acc);color:#1d0e04}
@@ -656,7 +657,7 @@ function pacerSpeed(p){ const g = gradeAt(p.dist); if (p.watts) return steadySpe
 function ghostKey(){ return 'trailrun-ghost-' + (isRide() ? 'ride-' : '') + S.route.id; }
 /* ---------- saved sessions (kept on this device in IndexedDB) ---------- */
 function buildSession(completed){
-  if (S.track.length < 5) return null;
+  if (S.track.length < 30) return null;
   return {id:'s' + S.t0, start:S.t0, sport:isRide() ? 'ride' : 'run', route:S.route.name, routeId:S.route.id, completed:!!completed,
     dist:Math.round(S.dist), time:Math.round(S.moving), climb:Math.round(S.elevGain),
     avgW:S.pN ? Math.round(S.pSum/S.pN) : null, maxW:S.pMax ? Math.round(S.pMax) : null, avgHr:S.hrN ? Math.round(S.hrSum/S.hrN) : null,
@@ -806,7 +807,8 @@ function finishRun(completed){
   }
   S.lastSession = buildSession(completed);
   $('#bSave').disabled = $('#bTcx').disabled = !S.lastSession;
-  $('#bSave').textContent = '💾 Save ' + act(); $('#bSave').classList.add('primary');
+  $('#bSave').textContent = '💾 Save ' + act(); $('#bSave').classList.toggle('primary', !!S.lastSession);
+  if (!S.lastSession) $('#sumSub').textContent += ` · too short to save (under 30 seconds of ${isRide() ? 'riding' : 'running'})`;
   if (S.lastSession && settings.autoSave) saveSession(S.lastSession);
   $('#summary').classList.remove('hidden');
   $('#bPause').disabled = true; $('#bEnd').disabled = true; $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act();
