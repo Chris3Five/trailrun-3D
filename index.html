@@ -59,6 +59,24 @@ button{font:inherit;color:inherit;cursor:pointer}
 .spacer{flex:1}
 .modal{position:fixed;inset:0;background:rgba(5,8,12,.74);display:flex;align-items:center;justify-content:center;z-index:10;backdrop-filter:blur(4px)}
 .modal.hidden{display:none}
+.wkp{position:absolute;left:14px;top:212px;width:380px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;backdrop-filter:blur(6px);z-index:1}
+.wk-top{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}.wk-top b{color:var(--ink)}
+.wk-main{display:grid;grid-template-columns:1.2fr .8fr 1.2fr;gap:8px;margin:6px 0}
+.wkp .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.wk-w{font-size:34px;font-weight:800;line-height:1.05}.wk-w small{font-size:14px;color:var(--mute);margin-left:2px}
+.wk-t{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}.wk-you{font-size:13px;font-weight:700}
+.wk-nx div:last-child{font-size:14px;margin-top:4px}
+#wkChart{width:100%;height:48px;display:block}
+.wkweek{margin:4px 0 10px}.wkweek .k{font-size:12px;color:var(--mute);margin-bottom:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:7px 10px;text-align:left;cursor:pointer;font:inherit}
+.chip b{display:block;font-size:12px;color:var(--acc)}.chip span{font-size:13px}.chip.on{border-color:var(--acc);background:rgba(255,122,61,.12)}
+.wklist{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-bottom:8px}
+.wkc{border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;background:rgba(255,255,255,.02)}
+.wkc.on{border-color:var(--acc);background:rgba(255,122,61,.10)}
+.wkh b{display:block;font-size:14px}.wkh span{font-size:12px;color:var(--mute)}
+.wkcv{width:100%;height:40px;display:block;margin:8px 0 4px}
+.wkc .why{display:none;font-size:12.5px;line-height:1.45;color:#c9d4de;margin:6px 0 0}.wkc.on .why{display:block}
 .hist{display:flex;flex-direction:column;gap:6px}
 .hist .row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}
 .hist .row .what{flex:1;min-width:0}.hist .row .what b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -159,6 +177,15 @@ body:not(.ride) .ride-only{display:none !important}
     <div class="hint hidden" id="manualHint"></div>
   </div>
 
+  <div class="wkp hidden" id="wkPanel">
+    <div class="wk-top"><b id="wkName"></b><span id="wkStep"></span></div>
+    <div class="wk-main">
+      <div><div class="k" id="wkLabel">Interval</div><div class="wk-w" id="wkW">--</div><div class="wk-you" id="wkYou"></div></div>
+      <div><div class="k">Left</div><div class="wk-t" id="wkLeft">--</div></div>
+      <div class="wk-nx"><div class="k">Next</div><div id="wkNext">--</div></div>
+    </div>
+    <canvas id="wkChart"></canvas>
+  </div>
   <div class="pacers" id="pacers"></div>
 
   <div class="bottom">
@@ -189,6 +216,14 @@ body:not(.ride) .ride-only{display:none !important}
       <h2>Choose a route</h2>
       <p class="sub" id="routeSub">Your treadmill's incline follows the hills. You control the speed on the console or with the + / − buttons.</p>
       <div class="routes" id="routes"></div>
+    </div>
+
+    <div class="ride-only">
+      <h3>Workout</h3>
+      <p class="sub" style="margin:0 0 10px">Pick a structured session and your trainer holds each interval's watts in ERG while you ride the route. Free ride keeps the hills.</p>
+      <div class="settings"><label class="f">Your FTP (watts)<input type="number" id="sFtp" min="80" max="500" step="5"><span>Workout targets are a percentage of this. Don't know it? Do the ramp test.</span></label></div>
+      <div class="wkweek" id="wkWeek"></div>
+      <div class="wklist" id="wkList"></div>
     </div>
 
     <h3 id="hDiff">Treadmill &amp; difficulty</h3>
@@ -274,7 +309,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* ------------------------------------------------------------------ settings */
 const DEFAULTS = {difficulty:100, minInc:0, maxInc:12, step:0.5, lookahead:3, smooth:40, appStart:false,
   pacer1:true, pace1:'6:00', pacer2:false, pace2:'5:15', ghost:true, routeId:'rolling', quality:'balanced', sky:'day',
-  sport:'run', autoSave:false, raceGhost:true, gpxTheme:'country', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
+  sport:'run', ftp:190, workout:'', autoSave:false, raceGhost:true, gpxTheme:'country', riderKg:75, rideMode:'sim', ergW:180, rpacer1:true, rw1:'180', rpacer2:false, rw2:'250'};
 const settings = {...DEFAULTS};
 try { Object.assign(settings, JSON.parse(localStorage.getItem('trailrun-settings') || '{}')); } catch (e) {}
 function saveSettings(){ try { localStorage.setItem('trailrun-settings', JSON.stringify(settings)); } catch (e) {} }
@@ -614,10 +649,10 @@ function controlTick(){
   if (isRide()){
     let g = gradeAt(S.dist + S.speed/3.6)*settings.difficulty/100 + S.bias;
     g = clamp(Math.round(g*10)/10, -10, 20);
-    const erg = settings.rideMode === 'erg'; S.target = g;
+    const wt = wkTarget(), erg = wt != null || settings.rideMode === 'erg', ergW = wt ?? settings.ergW; S.target = g;
     if (S.phase === 'run' && TM.mode === 'ble' && TM.cp && TM.kind === 'bike'){
       const now = performance.now();
-      if (erg){ if (TM.lastSent !== 'W' + settings.ergW || now - TM.lastSentAt > 15000){ TM.lastSent = 'W' + settings.ergW; TM.lastSentAt = now; setTargetPower(settings.ergW); } }
+      if (erg){ if ((TM.lastSent !== 'W' + ergW && now - TM.lastSentAt >= 1000) || TM.lastSent === null || now - TM.lastSentAt > 15000){ TM.lastSent = 'W' + ergW; TM.lastSentAt = now; setTargetPower(ergW); } }
       else if (typeof TM.lastSent !== 'number' || (Math.abs(g - TM.lastSent) >= 0.1 && now - TM.lastSentAt >= 1000) || now - TM.lastSentAt > 10000){ TM.lastSent = g; TM.lastSentAt = now; sendSimGrade(g); }
     }
     return;
@@ -655,10 +690,136 @@ function buildPacers(){
 }
 function pacerSpeed(p){ const g = gradeAt(p.dist); if (p.watts) return steadySpeed(p.watts, g); const f = g > 0 ? 1 + 0.033*g : Math.max(0.88, 1 + 0.018*g); return (1000 / p.pace) / f; }
 function ghostKey(){ return 'trailrun-ghost-' + (isRide() ? 'ride-' : '') + S.route.id; }
+/* ---------- structured workouts: the trainer holds each interval's watts in ERG ---------- */
+const seg = (min, p, label, opt = {}) => ({d:Math.round(min*60), p, to:opt.to ?? p, label, g:opt.g ?? null, w:opt.w ?? null, wto:opt.wto ?? opt.w ?? null});
+function wkBuild(parts){ const out = []; for (const x of parts) Array.isArray(x) ? out.push(...x) : out.push(x); return out; }
+function rep(n, fn){ const a = []; for (let i = 1; i <= n; i++) a.push(...fn(i)); return a; }
+const WORKOUTS = [
+  {id:'ou48', name:'Over-unders 4×8', kind:'Threshold',
+   why:"Over-unders teach your body to clear lactate while still working hard around threshold. The 1-minute surges above FTP load your legs, then you recover while riding just under it. This is the key session for raising FTP, so keep the rest of the week easy.",
+   segs:wkBuild([seg(12, 50, 'Warm up', {to:75}), rep(4, i => [seg(2, 95, 'Under', {g:'Block ' + i}), seg(1, 105, 'Over', {g:'Block ' + i}), seg(2, 95, 'Under', {g:'Block ' + i}), seg(1, 105, 'Over', {g:'Block ' + i}), seg(2, 95, 'Under', {g:'Block ' + i}), ...(i < 4 ? [seg(4, 55, 'Recover')] : [])]), seg(8, 55, 'Cool down', {to:45})])},
+  {id:'ss312', name:'Sweet spot 3×12', kind:'Sweet spot',
+   why:"Sweet spot, 88–93% of FTP, gives you most of the benefit of threshold work with much less fatigue. Long steady blocks build the muscular endurance that lets you hold more power for longer. Smooth and steady beats surging.",
+   segs:wkBuild([seg(10, 50, 'Warm up', {to:75}), rep(3, i => [seg(12, 90, 'Sweet spot ' + i, {g:'Sweet spot ' + i}), ...(i < 3 ? [seg(5, 55, 'Recover')] : [])]), seg(8, 55, 'Cool down', {to:45})])},
+  {id:'endtempo', name:'Endurance + tempo 1h30', kind:'Endurance',
+   why:"Your long session of the week. Easy endurance builds the aerobic engine everything else sits on, and two tempo blocks teach you to ride strongly when you're already tired. Keep the easy parts truly easy.",
+   segs:wkBuild([seg(10, 50, 'Warm up', {to:65}), seg(25, 65, 'Endurance'), seg(15, 80, 'Tempo 1', {g:'Tempo 1'}), seg(5, 60, 'Easy'), seg(15, 80, 'Tempo 2', {g:'Tempo 2'}), seg(15, 65, 'Endurance'), seg(5, 55, 'Cool down', {to:45})])},
+  {id:'thr220', name:'Threshold 2×20', kind:'Threshold',
+   why:"The classic FTP builder: two 20-minute blocks just under your threshold. It's hard but controlled, so pace the first block so you can match it in the second.",
+   segs:wkBuild([seg(12, 50, 'Warm up', {to:75}), seg(1, 100, 'Opener'), seg(4, 55, 'Easy'), seg(20, 96, 'Threshold 1', {g:'Threshold 1'}), seg(8, 55, 'Recover'), seg(20, 96, 'Threshold 2', {g:'Threshold 2'}), seg(8, 55, 'Cool down', {to:45})])},
+  {id:'vo254', name:'VO2 max 5×4', kind:'VO2 max',
+   why:"Hard 4-minute efforts raise the ceiling your threshold sits under. Use it once every week or two, not more. Equal recovery between efforts lets you hit every one.",
+   segs:wkBuild([seg(12, 50, 'Warm up', {to:75}), seg(4, 55, 'Easy'), rep(5, i => [seg(4, 115, 'Effort ' + i, {g:'Effort ' + i}), seg(4, 50, 'Recover')]), seg(6, 50, 'Cool down', {to:40})])},
+  {id:'end60', name:'Endurance 1h', kind:'Recovery',
+   why:"Easy aerobic riding that adds training time without adding much fatigue. Good on a tired day or between two hard sessions.",
+   segs:wkBuild([seg(8, 50, 'Warm up', {to:62}), seg(44, 65, 'Endurance'), seg(8, 55, 'Cool down', {to:45})])},
+  {id:'ramp', name:'Ramp test (measure your FTP)', kind:'Test', ramp:true,
+   why:"Measures your FTP in about 20 minutes. After a warm-up the target rises by 20 W every minute. Keep going until you can't hold it: the test ends by itself and sets your FTP to 75% of your best minute.",
+   segs:wkBuild([seg(5, 0, 'Warm up', {w:100}), rep(22, i => [seg(1, 0, 'Step ' + i, {w:100 + 20*i, g:'ramp'})]), seg(5, 0, 'Cool down', {w:90})])},
+];
+// Your week, from what you told me: about 4 hours on Tuesday, Thursday and Saturday, aiming to raise your FTP
+const WEEK = [['Tue', 'ou48'], ['Thu', 'ss312'], ['Sat', 'endtempo']];
+function wkW(s, f){ // target watts of a segment at fraction f (0..1)
+  if (s.w != null) return Math.round(s.w + (s.wto - s.w)*f);
+  return Math.round(settings.ftp*(s.p + (s.to - s.p)*f)/100);
+}
+const wkTotal = w => w.segs.reduce((a, s) => a + s.d, 0);
+function wkTSS(w){ let a = 0; for (const s of w.segs){ const p = s.w != null ? (s.w + s.wto)/2/settings.ftp : (s.p + s.to)/200; a += s.d*p*p; } return Math.round(a/36); }
+function zoneCol(pct){ return pct < 55 ? '#7d8a99' : pct < 76 ? '#4aa3ff' : pct < 88 ? '#38c6a8' : pct < 95 ? '#c8e64a' : pct < 106 ? '#ffcc4d' : pct < 121 ? '#ff8a3d' : '#ff4d5e'; }
+function drawWorkout(cv, w, tNow){
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 56;
+  if (cv.width !== Math.round(W*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const tot = wkTotal(w), top = Math.max(130, ...w.segs.map(s => wkW(s, 1)/settings.ftp*100 + 5));
+  let t = 0;
+  for (const s of w.segs){
+    const x0 = t/tot*W, x1 = (t + s.d)/tot*W, a = wkW(s, 0)/settings.ftp*100, b = wkW(s, 1)/settings.ftp*100;
+    c.fillStyle = zoneCol((a + b)/2); c.globalAlpha = tNow != null && t + s.d <= tNow ? 0.35 : 0.95;
+    c.beginPath(); c.moveTo(x0, H); c.lineTo(x0, H - a/top*H); c.lineTo(Math.max(x0 + 0.5, x1 - 0.6), H - b/top*H); c.lineTo(Math.max(x0 + 0.5, x1 - 0.6), H); c.fill();
+    t += s.d;
+  }
+  c.globalAlpha = 1;
+  if (tNow != null){ const x = Math.min(W - 1, tNow/tot*W); c.fillStyle = '#fff'; c.fillRect(x - 1, 0, 2, H); }
+}
+function wkStart(){
+  const def = isRide() && settings.workout ? WORKOUTS.find(w => w.id === settings.workout) : null;
+  if (!def){ S.wk = null; return; }
+  let t = 0; const starts = def.segs.map(s => { const a = t; t += s.d; return a; });
+  S.wk = {...def, starts, total:t, idx:-1, scale:100, done:false, log:def.segs.map(() => ({sum:0, n:0})), low:0, beepAt:-1, rampFTP:null};
+  S.wkT = 0;
+}
+function wkAt(t){ const w = S.wk; if (!w) return null;
+  let i = w.starts.length - 1; while (i > 0 && w.starts[i] > t) i--;
+  const s = w.segs[i], into = t - w.starts[i]; return {i, s, into, left:s.d - into, f:clamp(into/s.d, 0, 1)}; }
+function wkTarget(){ // watts the trainer should hold right now, or null for free riding
+  const w = S.wk; if (!w || w.done || S.phase !== 'run') return null;
+  const a = wkAt(S.wkT); return Math.round(wkW(a.s, a.f)*(a.s.w != null ? 1 : w.scale/100));
+}
+function best60(){ const tr = S.track; let best = 0, sum = 0;
+  for (let i = 0; i < tr.length; i++){ sum += tr[i][3] || 0; if (i >= 60) sum -= tr[i - 60][3] || 0; if (i >= 59) best = Math.max(best, sum/60); } return Math.round(best); }
+function wkTick(dt){
+  const w = S.wk; if (!w || S.phase !== 'run' || S.paused || w.done) return;
+  const P = ridePower(); if (P < 5 && S.speed < 0.3) return;   // the clock waits while you're not pedalling
+  S.wkT += dt; const a = wkAt(S.wkT); if (!a) return;
+  w.log[a.i].sum += P*dt; w.log[a.i].n += dt;
+  if (a.i !== w.idx){ w.idx = a.i; beep(a.s.p >= 88 || a.s.g === 'ramp' ? 1100 : 760);
+    const tw = wkTarget(); toast(`${a.s.label}: ${fmtTime(a.s.d)} at ${tw} W`, 3500); TM.lastSent = null; }
+  if (a.left <= 3.05 && a.i < w.segs.length - 1 && Math.ceil(a.left) !== w.beepAt){ w.beepAt = Math.ceil(a.left); beep(600); }
+  if (w.ramp && a.s.g === 'ramp'){   // the ramp ends when you can't hold the target any more
+    const tgt = wkTarget(); w.low = P < tgt*0.8 ? w.low + dt : 0;
+    if (w.low >= 12){ w.rampFTP = Math.round(best60()*0.75/5)*5; const cd = w.segs.length - 1; S.wkT = w.starts[cd]; w.idx = cd;
+      beep(500); toast(`Ramp done! Best minute ${best60()} W, so your estimated FTP is ${w.rampFTP} W. Cool down now.`, 9000); TM.lastSent = null; }
+  }
+  if (S.wkT >= w.total){ w.done = true; if (w.ramp && w.rampFTP == null) w.rampFTP = Math.round(best60()*0.75/5)*5;
+    beep(1300); toast(`Workout complete! Keep riding on ${settings.rideMode === 'erg' ? 'ERG' : 'the hills'}, or press End ride.`, 8000); TM.lastSent = null; }
+}
+function wkPanel(){
+  const el = $('#wkPanel'), w = S.wk; el.classList.toggle('hidden', !w || !isRide());
+  if (!w || !isRide()) return;
+  $('#wkName').textContent = w.name;
+  if (w.done){ $('#wkLabel').textContent = 'Done'; $('#wkW').innerHTML = '✓'; $('#wkLeft').textContent = '0:00'; $('#wkNext').textContent = 'Free ride'; $('#wkStep').textContent = '';
+    drawWorkout($('#wkChart'), w, w.total); return; }
+  const a = wkAt(S.wkT), tw = wkTarget() ?? wkW(a.s, a.f), P = ridePower(), off = P/tw - 1;
+  $('#wkLabel').textContent = a.s.label;
+  $('#wkW').innerHTML = tw + '<small>W</small>';
+  $('#wkYou').innerHTML = `You ${Math.round(P)} W`; $('#wkYou').style.color = S.phase !== 'run' ? '' : Math.abs(off) <= 0.05 ? 'var(--acc2)' : off < 0 ? '#6ec6ff' : 'var(--warn)';
+  $('#wkLeft').textContent = fmtTime(Math.ceil(a.left));
+  const n = w.segs[a.i + 1]; $('#wkNext').textContent = n ? `${n.label} · ${wkW(n, 0)*(n.w != null ? 1 : w.scale/100) | 0} W` : 'Finish';
+  $('#wkStep').textContent = `${fmtTime(S.wkT)} / ${fmtTime(w.total)}` + (w.scale !== 100 ? ` · ${w.scale}%` : '');
+  drawWorkout($('#wkChart'), w, S.wkT);
+}
+function wkSummary(){
+  const w = S.wk; if (!w) return '';
+  const groups = new Map();
+  w.segs.forEach((s, i) => { const key = s.g; if (!key || key === 'ramp') return; const L = w.log[i]; let g = groups.get(key); if (!g) groups.set(key, g = {sum:0, n:0, tw:0, d:0});
+    g.sum += L.sum; g.n += L.n; g.tw += wkW(s, 0.5)*s.d; g.d += s.d; });
+  const rows = [...groups].filter(([, g]) => g.n > 5).map(([k, g]) => { const tw = Math.round(g.tw/g.d), you = Math.round(g.sum/g.n), pc = Math.round(you/tw*100);
+    return `<tr><td>${k}</td><td>${tw} W</td><td>${you} W</td><td class="${pc >= 95 ? 'up' : 'down'}">${pc}%</td></tr>`; });
+  let html = `<div class="splits" id="wkSum"><div class="k">${w.name}: ${w.done ? 'completed' : 'stopped at ' + fmtTime(S.wkT) + ' of ' + fmtTime(w.total)}</div>`;
+  if (w.ramp){ const ftp = w.rampFTP ?? Math.round(best60()*0.75/5)*5;
+    html += `<p class="sub" style="margin:8px 0">Best minute: <b>${best60()} W</b>. Estimated FTP: <b>${ftp} W</b> (was ${settings.ftp} W).</p>
+      <button class="btn primary" id="bUseFtp" data-ftp="${ftp}">Use ${ftp} W as my FTP</button>`; }
+  if (rows.length) html += `<table><tr><th>Interval</th><th>Target</th><th>You</th><th>Hit</th></tr>${rows.join('')}</table>`;
+  return html + '</div>';
+}
+function renderWorkouts(){
+  const list = $('#wkList'); if (!list) return;
+  const today = new Date().toLocaleDateString('en', {weekday:'short'});
+  $('#wkWeek').innerHTML = `<div class="k">Your week for a higher FTP · about 4 h</div><div class="chips">` + WEEK.map(([d, id]) => { const w = WORKOUTS.find(x => x.id === id);
+    return `<button class="chip${settings.workout === id ? ' on' : ''}" data-id="${id}"><b>${d}${d === today ? ' · today' : ''}</b><span>${w.name} · ${fmtTime(wkTotal(w))}</span></button>`; }).join('') + `</div>`;
+  list.innerHTML = `<div class="wkc${!settings.workout ? ' on' : ''}" data-id=""><div class="wkh"><b>Free ride</b><span>No workout: the trainer follows the road (or your ERG watts)</span></div></div>`
+    + WORKOUTS.map(w => `<div class="wkc${settings.workout === w.id ? ' on' : ''}" data-id="${w.id}">
+      <div class="wkh"><b>${w.name}</b><span>${w.kind} · ${w.ramp ? 'about 20 min' : fmtTime(wkTotal(w)) + ' · ' + wkTSS(w) + ' TSS'}</span></div>
+      <canvas class="wkcv"></canvas><p class="why"><b>Why this session:</b> ${w.why}</p></div>`).join('');
+  list.querySelectorAll('.wkc').forEach(el => { const w = WORKOUTS.find(x => x.id === el.dataset.id); if (w) requestAnimationFrame(() => drawWorkout(el.querySelector('canvas'), w));
+    el.onclick = () => { settings.workout = el.dataset.id; saveSettings(); renderWorkouts(); }; });
+  $('#wkWeek').querySelectorAll('.chip').forEach(b => b.onclick = () => { settings.workout = b.dataset.id; saveSettings(); renderWorkouts(); });
+}
+
 /* ---------- saved sessions (kept on this device in IndexedDB) ---------- */
 function buildSession(completed){
   if (S.track.length < 30) return null;
-  return {id:'s' + S.t0, start:S.t0, sport:isRide() ? 'ride' : 'run', route:S.route.name, routeId:S.route.id, completed:!!completed,
+  return {id:'s' + S.t0, start:S.t0, sport:isRide() ? 'ride' : 'run', route:S.route.name + (S.wk ? ' · ' + S.wk.name : ''), ftp:isRide() ? settings.ftp : null, routeId:S.route.id, completed:!!completed,
     dist:Math.round(S.dist), time:Math.round(S.moving), climb:Math.round(S.elevGain),
     avgW:S.pN ? Math.round(S.pSum/S.pN) : null, maxW:S.pMax ? Math.round(S.pMax) : null, avgHr:S.hrN ? Math.round(S.hrSum/S.hrN) : null,
     raceTime:S.race ? S.race.time : null, track:S.track.slice()};
@@ -674,7 +835,7 @@ async function dbDo(mode, fn){ const db = await dbOpen();
 async function saveSession(s){
   try { await dbDo('readwrite', st => st.put(s)); S.saved = true;
     $('#bSave').textContent = '✓ Saved'; $('#bSave').disabled = true; $('#bSave').classList.remove('primary');
-    toast(`Saved to this device. Find it under Route & settings → My saved rides and runs.`, 5000); renderHistory();
+    toast(`Saved to this device. Find it under Route & settings → My saved rides and runs.`, 5000); renderHistory(); renderWorkouts();
   } catch (e) { toast("Couldn't save on this device: " + (e.message || e), 6000); }
 }
 async function renderHistory(){
@@ -750,13 +911,13 @@ function selectRoute(id){
 }
 function resetRun(){
   Object.assign(S, {v:0, pSum:0, pN:0, pMax:0, phase:'setup', paused:false, dist:0, moving:0, elevGain:0, lastElev:elevAt(0), bias:0, ghostRec:[], track:[], t0:0, saved:false, lastRec:-1, lastAnn:0, hrSum:0, hrN:0, target:0});
-  S.pacers = buildPacers(); S.ghost = null; S.race = null; SIM.incline = 0;
+  S.pacers = buildPacers(); S.ghost = null; S.race = null; S.wk = null; S.wkT = 0; SIM.incline = 0;
   $('#bStart').disabled = false; $('#bStart').textContent = 'Start ' + act(); $('#bPause').disabled = true; $('#bEnd').disabled = true;
 }
 let wakeLock = null;
 async function startRun(){
   closeSetup(); resetRun();
-  S.ghost = settings.ghost ? loadGhost() : null; S.race = settings.raceGhost !== false ? loadRace() : null;
+  S.ghost = settings.ghost ? loadGhost() : null; S.race = settings.raceGhost !== false ? loadRace() : null; wkStart();
   if (TM.mode === 'none') toast(`No ${devWord()} connected. Connect one, or turn on ${isRide() ? 'Demo' : 'Manual'} mode, to start moving.`, 6000);
   S.phase = 'countdown'; $('#bStart').disabled = true;
   const cd = $('#countdown'); cd.classList.remove('hidden');
@@ -788,7 +949,7 @@ function finishRun(completed){
   : [['Distance', (S.dist/1000).toFixed(2), 'km'], ['Time', fmtTime(S.moving), ''],
     ['Avg pace', fmtPace(S.dist > 10 ? S.moving/(S.dist/1000) : 0), '/km'], ['Climbed', Math.round(S.elevGain), 'm'],
     ['Avg HR', S.hrN ? Math.round(S.hrSum/S.hrN) : '--', 'bpm']];
-  const oldSplits = $('#splits'); if (oldSplits) oldSplits.remove();
+  const oldSplits = $('#splits'); if (oldSplits) oldSplits.remove(); const oldWk = $('#wkSum'); if (oldWk) oldWk.remove();
   $('#sumStats').innerHTML = tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`).join('');
   if (S.race && S.ghostRec.length > 2){
     const step = S.route.length >= 40000 ? 10000 : S.route.length >= 15000 ? 5000 : 1000, rows = [];
@@ -805,6 +966,8 @@ function finishRun(completed){
       <table><tr><th>Split</th><th>Race day</th><th>Today</th><th>Gap</th></tr>${rows.join('')}</table></div>`);
     if (completed) $('#sumSub').textContent += ` · race day ${fmtTime(S.race.time)}, today ${fmtTime(S.moving)} (${S.moving <= S.race.time ? '−' : '+'}${fmtTime(Math.abs(S.moving - S.race.time))})`;
   }
+  if (S.wk){ $('#sumStats').insertAdjacentHTML('afterend', wkSummary()); const bu = $('#bUseFtp');
+    if (bu) bu.onclick = () => { settings.ftp = +bu.dataset.ftp; saveSettings(); $('#sFtp').value = settings.ftp; bu.disabled = true; bu.textContent = `✓ FTP set to ${settings.ftp} W`; renderWorkouts(); }; }
   S.lastSession = buildSession(completed);
   $('#bSave').disabled = $('#bTcx').disabled = !S.lastSession;
   $('#bSave').textContent = '💾 Save ' + act(); $('#bSave').classList.toggle('primary', !!S.lastSession);
@@ -833,9 +996,10 @@ function updateHUD(){
   const g = S.grade; const ge = $('#vGrade'); ge.innerHTML = (g >= 0 ? '' : '−') + Math.abs(g).toFixed(1) + '<small>%</small>';
   ge.style.color = g > 6 ? '#ff6b6b' : g > 3 ? '#ff9f43' : g > 0.8 ? '#ffd166' : g < -0.8 ? '#6ec6ff' : '#9be7c4';
   if (isRide()){
-    const erg = settings.rideMode === 'erg'; $('#bMode').textContent = erg ? 'ERG ' + settings.ergW + ' W' : 'Hills';
-    $('#vIncl').textContent = TM.mode === 'ble' && TM.cp && TM.kind === 'bike' ? (erg ? settings.ergW + ' W' : (typeof TM.lastSent === 'number' ? TM.lastSent.toFixed(1) + '%' : '--')) : '--';
-    $('#vTarget').textContent = erg ? 'ERG ' + settings.ergW + ' W' : (S.target < -100 ? '--' : S.target.toFixed(1) + '%');
+    const wt = wkTarget(), erg = wt != null || settings.rideMode === 'erg', ergW = wt ?? settings.ergW;
+    $('#bMode').textContent = wt != null ? 'Workout' : erg ? 'ERG ' + settings.ergW + ' W' : 'Hills';
+    $('#vIncl').textContent = TM.mode === 'ble' && TM.cp && TM.kind === 'bike' ? (erg ? ergW + ' W' : (typeof TM.lastSent === 'number' ? TM.lastSent.toFixed(1) + '%' : '--')) : '--';
+    $('#vTarget').textContent = erg ? 'ERG ' + ergW + ' W' : (S.target < -100 ? '--' : S.target.toFixed(1) + '%');
   } else {
   const ci = curIncline(); $('#vIncl').textContent = ci == null ? '--' : ci.toFixed(1) + '%';
   $('#vTarget').textContent = S.target < -100 ? '--' : S.target.toFixed(1) + '%';
@@ -1342,6 +1506,8 @@ function frame(t){
       S.v = Math.max(0, S.v + a*dt); if (S.v < 0.15 && P < 1) S.v = 0;
       S.pSum += P*dt; S.pN += dt; S.pMax = Math.max(S.pMax, P);
     } else S.v = Math.max(0, S.v - 3*dt);
+    if (TM.mode === 'sim' && S.phase === 'run' && !S.paused){ const tw = wkTarget(); if (tw != null) SIM.power = S.wk.ramp ? (tw > settings.ftp*1.33 ? 60 : tw) : tw; }
+    wkTick(dt);
   }
   S.speed = curSpeed();
   if (S.phase === 'run' && !S.paused && S.route){
@@ -1354,11 +1520,13 @@ function frame(t){
         S.track.push([S.lastRec, Math.round(S.dist*10)/10, Math.round(elevAt(S.dist)*10)/10, ride ? Math.round(ridePower()) : null, ride ? Math.round(rideCadence() || 0) : null, hr || null]); }
     }
     const e = elevAt(S.dist); if (e > S.lastElev) S.elevGain += e - S.lastElev; S.lastElev = e;
-    if (S.dist >= S.route.length){ S.dist = S.route.length; finishRun(true); }
+    if (S.dist >= S.route.length){
+      if (S.wk && !S.wk.done){ S.dist -= S.route.length; S.lastElev = elevAt(S.dist); toast('Back to the start of the route: your workout carries on.', 4000); }   // workouts loop the route
+      else { S.dist = S.route.length; finishRun(true); } }
   }
   if (isRide()){ const cad = rideCadence() || 0; S.legPhase += dt*cad/60*Math.PI*2; }
   else if (S.speed > 0.3) S.legPhase += dt*(2.6 + S.speed*0.05)*Math.PI;
-  tickAcc += dt; if (tickAcc >= 0.5){ tickAcc = 0; controlTick(); updateHUD(); }
+  tickAcc += dt; if (tickAcc >= 0.5){ tickAcc = 0; controlTick(); updateHUD(); wkPanel(); }
   renderScene(t, dt); drawProfile();
   requestAnimationFrame(frame);
 }
@@ -1396,11 +1564,13 @@ function bindSettings(){
     else { el.value = settings[key]; el.oninput = () => { settings[key] = num ? (parseFloat(el.value) || 0) : el.value; saveSettings(); onSettingsChanged(); }; } };
   bind('#sDiff', 'difficulty', true); bind('#sMax', 'maxInc', true); bind('#sMin', 'minInc', true); bind('#sStep', 'step', true);
   bind('#sLook', 'lookahead', true); bind('#sAppStart', 'appStart'); bind('#sP1', 'pacer1'); bind('#sP1v', 'pace1');
-  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sRace', 'raceGhost'); bind('#sAutoSave', 'autoSave'); bind('#sGpxTheme', 'gpxTheme'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
+  bind('#sP2', 'pacer2'); bind('#sP2v', 'pace2'); bind('#sGhost', 'ghost'); bind('#sGfx', 'quality'); bind('#sSky', 'sky'); bind('#sRace', 'raceGhost'); bind('#sAutoSave', 'autoSave'); bind('#sFtp', 'ftp', true); bind('#sGpxTheme', 'gpxTheme'); bind('#sKg', 'riderKg', true); bind('#sRideMode', 'rideMode'); bind('#sErg', 'ergW', true);
   bind('#sR1', 'rpacer1'); bind('#sR1v', 'rw1'); bind('#sR2', 'rpacer2'); bind('#sR2v', 'rw2');
   onSettingsChanged();
 }
 function onSettingsChanged(){
+  if (!(settings.ftp > 0)) settings.ftp = 190;
+  clearTimeout(onSettingsChanged.wt); onSettingsChanged.wt = setTimeout(renderWorkouts, 300);
   if (S.route && S.route.id.startsWith('gpx:') && S.route.theme !== settings.gpxTheme){   // re-dress the imported route in the chosen scenery
     S.route.theme = settings.gpxTheme;
     try { const g = JSON.parse(localStorage.getItem('trailrun-gpx') || 'null'); if (g && g.id === S.route.id){ g.theme = settings.gpxTheme; localStorage.setItem('trailrun-gpx', JSON.stringify(g)); } } catch (e) {}
@@ -1417,6 +1587,8 @@ function closeSetup(){ $('#setup').classList.add('hidden'); }
 /* ------------------------------------------------------------------ controls */
 function nudgeSpeed(d){
   if (isRide()){
+    if (wkTarget() != null){ const w = S.wk; if (w.ramp) return toast("The ramp test sets its own watts. Stop pedalling hard when you can't hold it.", 3000);
+      w.scale = clamp(w.scale + d*5, 50, 150); TM.lastSent = null; toast(`Workout intensity ${w.scale}%`, 1500); wkPanel(); return; }
     if (settings.rideMode === 'erg' && (TM.mode === 'ble' || TM.mode === 'sim')){ settings.ergW = clamp(settings.ergW + d*20, 50, 600); saveSettings(); $('#sErg').value = settings.ergW; forceIncline(); toast('ERG target ' + settings.ergW + ' W', 1500); if (TM.mode === 'sim') SIM.power = settings.ergW; return; }
     if (TM.mode === 'sim'){ SIM.power = clamp(SIM.power + d*20, 0, 1200); return; }
     if (TM.mode === 'ble') return toast('Pedal harder or softer to change speed. Your trainer measures your power.', 3000);
@@ -1480,7 +1652,7 @@ $('#bScanAll').onclick = () => connectTreadmill(true);
 $('#pHr').onclick = connectHR;
 $('#pSim').onclick = () => toggleSim();
 $('#pEnd').onclick = endSession;
-$('#bMode').onclick = () => { settings.rideMode = settings.rideMode === 'erg' ? 'sim' : 'erg'; saveSettings(); $('#sRideMode').value = settings.rideMode;
+$('#bMode').onclick = () => { if (wkTarget() != null) return toast('A workout is running, so the trainer is holding its watts. It goes back to ' + (settings.rideMode === 'erg' ? 'ERG' : 'Hills') + ' when the workout ends.', 4000); settings.rideMode = settings.rideMode === 'erg' ? 'sim' : 'erg'; saveSettings(); $('#sRideMode').value = settings.rideMode;
   TM.lastSent = null; forceIncline(); updateHUD();
   toast(settings.rideMode === 'erg' ? `ERG on: the trainer holds ${settings.ergW} W. Use Power + / − to change it.` : 'Hills on: the resistance follows the road.', 4000); };
 // Close the app. Browsers only let a page close itself when it runs as an installed app (or was opened by a script).
@@ -1534,6 +1706,7 @@ window.addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') &
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(err => log('Offline support unavailable: ' + err.message));
 requestAnimationFrame(frame);
 </script>
+<script src="coach.js"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
 <script type="module" src="world3d.js"></script>
 </body>

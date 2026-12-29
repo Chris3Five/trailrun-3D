@@ -97,3 +97,18 @@ You can choose the scenery for imported routes in settings, and turn the race-da
 At the end of a ride or run, press **Save ride** to keep it on this device. Press **Strava / Garmin file** to download a `.tcx` file with your power, cadence, heart rate, speed and distance.
 Upload that file at strava.com (+ → Upload activity) or in Garmin Connect (Import data).
 Your saved sessions are listed under **Route & settings → My saved rides and runs**, where you can download or delete them. You can also tick the option there to save every session automatically.
+
+## Structured workouts
+Under **Route & settings → Workout**, set your FTP and pick a session. Your trainer holds each interval's watts in ERG while you ride the route you chose, and the route loops if the workout is longer.
+The panel on the left shows the current interval, its target watts, the time left, what comes next, and a chart of the whole workout. Power + / − makes the whole workout 5% harder or easier.
+**Ramp test:** the target rises 20 W every minute until you can't hold it. The test then ends by itself and offers to set your FTP to 75% of your best minute.
+At the end you see how close you were to each interval's target. Your suggested week (Tuesday, Thursday, Saturday, about 4 hours) is at the top of the list.
+
+## Coach (cycling)
+Press **🧭 Coach** in the top bar (in Ride mode). Choose a race (date, type, the course GPX for the prediction) or a 16-week fitness and FTP plan, then set your hours a week, the days you can ride and your long-ride day.
+- **Plan:** Base, Build, Peak and Taper phases with a lighter week every fourth week, and ramp tests to keep your FTP current. Tap a bar in the chart to jump to that week.
+- **Week and sessions:** tap a day to see the session, why it's in your plan, its power chart and steps. **Ride this now** runs it in ERG on any route. You can move or skip it there too.
+- **Chat:** type things like "I'm at a wedding on Saturday, move my over-unders to Sunday", "swap Tuesday and Thursday", "skip today", "I'm tired", "I'm sick", "I only have 3 hours this week", "my FTP is 240", "what's on tomorrow?" or "predict my race". It runs on this device from fixed rules, so it only understands phrases like these. Type **help** for the list.
+- **Adapting:** after a planned ride you're asked how it felt, and later hard sessions get a little harder or easier. Two easy or two failed key sessions in a row change your FTP. A ramp test ridden to failure sets your FTP. Missed key sessions move to a free day when there's room, and a low week makes the next one lighter. Everything it changes is listed under "What I've changed".
+- **Race prediction:** your bike split from your FTP, today and on race day, over every hill of the imported course.
+Your plan is stored in this browser, like your saved rides.
